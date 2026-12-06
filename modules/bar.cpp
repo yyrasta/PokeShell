@@ -65,16 +65,6 @@ namespace {
 const TextStyle kText{13, 500};
 const TextStyle kSmall{11, 500};
 
-std::unique_ptr<Box> row(bool vertical, float spacing) { return std::make_unique<Box>(!vertical, spacing); }
-
-Button* chip(Box& parent, bool vertical, float spacing, const Theme& th) {
-  auto b = std::make_unique<Button>(!vertical, spacing);
-  b->radius = th.radius_small;
-  b->hover_bg = th.text.with_alpha(0.10f);
-  b->set_pad(vertical ? 4 : 7, vertical ? 6 : 4);
-  return parent.add(std::move(b));
-}
-
 // --- workspaces: pixel-numbered "party slots"
 std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
   auto box = std::make_unique<Box>(!c.vertical, 4);

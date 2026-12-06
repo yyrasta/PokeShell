@@ -85,8 +85,12 @@ say "Configuring ($BUILD_TYPE)"
 cmake -S "$HERE" -B "$HERE/build" "${GEN[@]}" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_INSTALL_PREFIX="$PREFIX"
 say "Building"
 cmake --build "$HERE/build" -j"$(nproc)"
-say "Running unit tests"
-ctest --test-dir "$HERE/build" --output-on-failure
+if [[ -f "$HERE/build/tests/ps_tests" ]]; then
+  say "Running unit tests"
+  ctest --test-dir "$HERE/build" --output-on-failure
+else
+  warn "unit tests skipped (doctest not installed); the shell itself built fine"
+fi
 
 # --------------------------------------------------------------------- install
 say "Installing to $PREFIX (sudo)"

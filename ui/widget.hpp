@@ -99,7 +99,7 @@ class Box : public Widget {
 
 class Label : public Widget {
  public:
-  Label(std::string t, TextStyle st, Color c) : text_(std::move(t)), style(st), color(c) {}
+  Label(std::string t, TextStyle st, Color c) : style(st), color(c), text_(std::move(t)) {}
   TextStyle style;
   Color color;
   float max_w = -1;

@@ -181,9 +181,19 @@ struct SeatHandlers {
 };
 
 void Display::setup_seat_caps(uint32_t caps) {
-  static const wl_pointer_listener pl = {SeatHandlers::p_enter, SeatHandlers::p_leave, SeatHandlers::p_motion, SeatHandlers::p_button,
-                                         SeatHandlers::p_axis, SeatHandlers::p_frame, SeatHandlers::p_axis_src, SeatHandlers::p_axis_stop,
-                                         SeatHandlers::p_axis_disc};
+  static const wl_pointer_listener pl = [] {
+    wl_pointer_listener l{};
+    l.enter = SeatHandlers::p_enter;
+    l.leave = SeatHandlers::p_leave;
+    l.motion = SeatHandlers::p_motion;
+    l.button = SeatHandlers::p_button;
+    l.axis = SeatHandlers::p_axis;
+    l.frame = SeatHandlers::p_frame;
+    l.axis_source = SeatHandlers::p_axis_src;
+    l.axis_stop = SeatHandlers::p_axis_stop;
+    l.axis_discrete = SeatHandlers::p_axis_disc;
+    return l;
+  }();
   static const wl_keyboard_listener kl = {SeatHandlers::k_keymap, SeatHandlers::k_enter, SeatHandlers::k_leave, SeatHandlers::k_key,
                                           SeatHandlers::k_mods, SeatHandlers::k_repeat};
   if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer_) {

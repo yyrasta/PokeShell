@@ -66,6 +66,7 @@ The script detects Fedora / Arch / Debian-family, installs build dependencies, b
 installs to `/usr/local` (uses `sudo` only for that), and drops a **separate** Hyprland config at
 `~/.config/hypr/hyprland-pokeshell.lua`. It never edits your existing Hyprland or Noctalia files.
 
+Unit tests need `doctest` (optional; the build skips them if it is missing).
 Options: `--prefix DIR`, `--no-deps`, `--no-config`, `--debug`, `--uninstall`.
 
 <details><summary>Manual build</summary>
