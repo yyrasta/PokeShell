@@ -1,0 +1,23 @@
+name = "meadow-day"
+dark = false
+[colors]
+bg         = "#f6f3e8f2"
+surface    = "#ffffff"
+surface_hi = "#ebe7d6"
+border     = "#00000018"
+text       = "#23281f"
+text_dim   = "#6b7160"
+accent     = "#3f9b4d"
+accent_fg  = "#ffffff"
+ok         = "#3f9b4d"
+warn       = "#c98a12"
+danger     = "#c84646"
+[metrics]
+radius = 12
+radius_small = 8
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/meadow-day.png"
+sprite_pack = "sprigs"

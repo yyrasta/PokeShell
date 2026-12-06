@@ -1,0 +1,8 @@
+{"kind": "meta", "date": "2026-12-04 05:15:20", "kernel": "6.18.44-fc-v1252", "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz", "ncpu": 2, "mem_mb": 8023, "sway": "sway version 1.9", "what": "libcost"}
+{"probe": "null", "rss_kb": 1420, "pss_kb": 322, "private_kb": 132, "pss_anon_kb": 120, "pss_file_kb": 202, "note": "", "kind": "libcost", "runs": 7}
+{"probe": "cairo", "rss_kb": 4556, "pss_kb": 3016, "private_kb": 2600, "pss_anon_kb": 584, "pss_file_kb": 2432, "note": "image surface 1366x34 (0.18 MB) + one arc fill", "kind": "libcost", "runs": 7}
+{"probe": "pango", "rss_kb": 13108, "pss_kb": 11246, "private_kb": 10688, "pss_anon_kb": 2088, "pss_file_kb": 9158, "note": "pangocairo layout + render one string (fontconfig + font load + shaping included)", "kind": "libcost", "runs": 7}
+{"probe": "rsvg", "rss_kb": 15972, "pss_kb": 14382, "private_kb": 13968, "pss_anon_kb": 2416, "pss_file_kb": 11966, "note": "librsvg: parse + render one 24x24 SVG icon", "kind": "libcost", "runs": 7}
+{"probe": "systemd", "rss_kb": 3220, "pss_kb": 1178, "private_kb": 652, "pss_anon_kb": 264, "pss_file_kb": 918, "note": "libsystemd: sd_bus_open_user() connected to a session bus", "kind": "libcost", "runs": 7}
+{"probe": "pulse", "rss_kb": 5180, "pss_kb": 3526, "private_kb": 3152, "pss_anon_kb": 652, "pss_file_kb": 2873, "note": "libpulse: mainloop + context created (not connected: no server in sandbox)", "kind": "libcost", "runs": 7}
+{"probe": "pipewire", "rss_kb": 5716, "pss_kb": 2601, "private_kb": 968, "pss_anon_kb": 944, "pss_file_kb": 1657, "note": "libpipewire: connected to a daemon, registry bound, one core roundtrip", "kind": "libcost", "runs": 7}

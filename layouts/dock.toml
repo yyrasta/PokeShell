@@ -1,0 +1,21 @@
+id = "dock"
+title = "Classic Dock"
+[[bar]]
+id = "top"
+edge = "top"
+thickness = 34
+length = "full"
+style = "flat"
+start = ["launcher_btn", "workspaces"]
+center = ["window_title"]
+end = ["network", "volume", "battery", "clock", "notif_bell", "cc_btn"]
+[[bar]]
+id = "dock"
+edge = "bottom"
+thickness = 60
+margin = [0, 0, 8, 0]
+length = "auto"
+align = "center"
+style = "pill"
+exclusive = true
+center = ["dock"]

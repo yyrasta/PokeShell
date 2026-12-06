@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+// Shell: owns the services and the UI modules, wires them together, and implements every user-visible action so the
+// IPC server, keybind CLI, bar buttons and control-centre buttons all go through the same functions.
+#pragma once
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "core/config.hpp"
+#include "ipc/ipc.hpp"
+#include "services/apps.hpp"
+#include "services/audio.hpp"
+#include "services/battery.hpp"
+#include "services/hypr.hpp"
+#include "services/notifd.hpp"
+#include "services/sysinfo.hpp"
+#include "ui/display.hpp"
+#include "ui/sprites.hpp"
+#include "ui/surface.hpp"
+
+namespace ps {
+
+class BarManager;
+class Launcher;
+class ControlCenter;
+class Osd;
+class Toasts;
+class WallpaperManager;
+
+// Loads app icons (PNG) on demand, scaled once to a small ARGB surface. Missing icons are remembered as nulls.
+class IconCache {
+ public:
+  ~IconCache() { clear(); }
+  cairo_surface_t* get(const std::string& name);
+  void clear();
+
+ private:
+  std::unordered_map<std::string, cairo_surface_t*> map_;
+};
+
+class Shell {
+ public:
+  Shell(EventLoop& loop, Display& dpy, Paths paths);
+  ~Shell();
+  bool init();
+
+  EventLoop& loop;
+  Display& dpy;
+  Paths paths;
+  Config cfg;
+  Theme theme;
+  Layout layout;
+  SpritePack sprites;
+  IconCache icons;
+  Hypr hypr;
+  Battery battery;
+  Audio audio;
+  NotifD notifd;
+  SysInfo sys;
+  Apps apps;
+  IpcServer ipc;
+  bool dnd = false;
+  Signal dnd_changed, style_changed;
+  Signal minute_tick;    // once per wall-clock minute, only while someone is subscribed
+  Signal sprite_tick;    // sprite animation frame; only runs while sprite widgets exist
+  int sprite_frame = 0;
+  void need_minute(bool on);
+  void need_sprite_anim(bool on);
+
+  // actions
+  void toggle_launcher();
+  void open_launcher();
+  void close_launcher();
+  void toggle_panel();
+  void close_panel();
+  bool set_theme(const std::string& name);
+  bool set_layout(const std::string& id);
+  bool set_wallpaper(const std::string& path);
+  void next_wallpaper();
+  void set_dnd(bool on);
+  void lock_screen();
+  void show_osd(const std::string& kind, float value, bool muted = false);
+  void power_action(const std::string& what);
+  std::vector<std::string> wallpaper_candidates() const;
+  void reload();
+  void save_state();
+  Json status() const;
+
+  BarManager* bars() { return bars_.get(); }
+  Launcher* launcher() { return launcher_.get(); }
+  ControlCenter* panel() { return panel_.get(); }
+  Osd* osd() { return osd_.get(); }
+  Toasts* toasts() { return toasts_.get(); }
+  WallpaperManager* wallpaper() { return wallpaper_.get(); }
+
+ private:
+  void rebuild_ui();
+  void register_ipc();
+  void setup_outputs();
+  std::unique_ptr<BarManager> bars_;
+  std::unique_ptr<Launcher> launcher_;
+  std::unique_ptr<ControlCenter> panel_;
+  std::unique_ptr<Osd> osd_;
+  std::unique_ptr<Toasts> toasts_;
+  std::unique_ptr<WallpaperManager> wallpaper_;
+  EventLoop::TimerId minute_timer_ = 0, sprite_timer_ = 0;
+  int minute_users_ = 0, sprite_users_ = 0;
+  int lock_pidfd_ = -1;
+  bool bars_wanted_ = true;
+  std::vector<std::pair<Signal*, int>> conns_;
+  int idle_timer_ = 0;
+};
+
+// Helper for modules: connect to signals and auto-disconnect on destruction.
+class Conns {
+ public:
+  ~Conns() { clear(); }
+  void add(Signal& s, Signal::Fn f) { c_.emplace_back(&s, s.connect(std::move(f))); }
+  void clear() {
+    for (auto& [s, id] : c_) s->disconnect(id);
+    c_.clear();
+  }
+
+ private:
+  std::vector<std::pair<Signal*, int>> c_;
+};
+
+// A square app icon (or a coloured letter avatar when no PNG icon exists).
+class AppIconW : public Widget {
+ public:
+  AppIconW(Shell& sh, std::string icon, std::string fallback_name, float size) : sh_(sh), icon_(std::move(icon)), name_(std::move(fallback_name)), size_(size) {}
+  Size measure(Painter&) override { return {size_, size_}; }
+  void draw_self(Painter& p) override;
+
+ private:
+  Shell& sh_;
+  std::string icon_, name_;
+  float size_;
+};
+
+}  // namespace ps

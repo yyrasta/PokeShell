@@ -1,0 +1,18 @@
+# Maintainer: you
+pkgname=pokeshell
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lightweight native C++ Hyprland desktop shell (bar, launcher, notifications, control center, lock)'
+arch=(x86_64 aarch64)
+license=(MIT)
+depends=(wayland libxkbcommon pango cairo fontconfig systemd-libs libpulse pam)
+makedepends=(cmake ninja pkgconf wayland-protocols tomlplusplus stb)
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+check() { ctest --test-dir build --output-on-failure; }
+package() { DESTDIR="$pkgdir" cmake --install build; }

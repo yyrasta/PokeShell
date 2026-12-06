@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MIT
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <sys/stat.h>
+#include <sys/timerfd.h>
+#include <sys/wait.h>
+
+#include <thread>
+
+#include "core/config.hpp"
+#include "core/json.hpp"
+#include "core/loop.hpp"
+#include "core/util.hpp"
+#include "ipc/ipc.hpp"
+#include "modules/lock.hpp"
+#include "services/apps.hpp"
+#include "services/battery.hpp"
+#include "services/hypr.hpp"
+#include "services/notifd.hpp"
+
+using namespace ps;
+
+TEST_CASE("json: parse and dump round trip") {
+  auto j = Json::parse(R"({"a":[1,2.5,"x\né",true,null],"b":{"c":-3}})");
+  REQUIRE(j);
+  CHECK((*j)["a"].arr().size() == 5);
+  CHECK((*j)["a"].arr()[2].as_str() == "x\n\xc3\xa9");
+  CHECK((*j)["b"]["c"].as_int() == -3);
+  auto again = Json::parse(j->dump());
+  REQUIRE(again);
+  CHECK(again->dump() == j->dump());
+}
+TEST_CASE("json: rejects malformed input") {
+  for (const char* bad : {"", "{", "[1,", "{\"a\":}", "{\"a\" 1}", "[1] x", "\"unterminated", "nul"}) CHECK_FALSE(Json::parse(bad));
+  std::string deep(200, '[');
+  CHECK_FALSE(Json::parse(deep));  // depth guard
+}
+
+TEST_CASE("color: parse") {
+  Color c;
+  CHECK(c.parse("#ff8000"));
+  CHECK(c.r == doctest::Approx(1.0f));
+  CHECK(c.g == doctest::Approx(0.50196f).epsilon(0.01));
+  CHECK(c.a == doctest::Approx(1.0f));
+  CHECK(c.parse("#00000080"));
+  CHECK(c.a == doctest::Approx(0.50196f).epsilon(0.01));
+  Color before = c;
+  CHECK_FALSE(c.parse("red"));
+  CHECK_FALSE(c.parse("#12345"));
+  CHECK_FALSE(c.parse("#gggggg"));
+  CHECK(c.a == before.a);  // untouched on failure
+}
+
+TEST_CASE("config: defaults, overrides, clamping, syntax errors") {
+  Config c;
+  std::string err;
+  CHECK(parse_config("", c, err));
+  CHECK(c.layout == "island");
+  CHECK(parse_config("[general]\ntheme='tidepool'\nlayout='dock'\n[effects]\nsprite_period_ms = 5\n", c, err));
+  CHECK(c.theme == "tidepool");
+  CHECK(c.layout == "dock");
+  CHECK(c.sprite_period_ms == 250);  // a config typo can never create a fast timer
+  CHECK_FALSE(parse_config("[general\n", c, err));
+  CHECK_FALSE(err.empty());
+}
+
+TEST_CASE("theme: colours, metrics, bad values fall back") {
+  Theme t;
+  std::string err;
+  CHECK(parse_theme("name='x'\n[colors]\naccent='#112233'\ntext='nonsense'\n[metrics]\nradius=100\nunit=0\n", t, err));
+  CHECK(t.accent.r == doctest::Approx(0x11 / 255.f));
+  CHECK(t.text.r == doctest::Approx(Theme{}.text.r));  // bad colour ignored
+  CHECK(t.radius == 32);                                // clamped
+  CHECK(t.unit == 2);
+  CHECK_FALSE(parse_theme("[colors", t, err));
+}
+
+TEST_CASE("layout: bars parse, invalid edge repaired") {
+  Layout l;
+  std::string err;
+  CHECK(parse_layout("id='t'\n[[bar]]\nid='a'\nedge='diagonal'\nthickness=1000\nstart=['clock']\n[[bar]]\nedge='left'\nmargin=[1,2,3,4]\n", l, err));
+  REQUIRE(l.bars.size() == 2);
+  CHECK(l.bars[0].edge == "top");
+  CHECK(l.bars[0].thickness == 128);
+  CHECK(l.bars[0].start.size() == 1);
+  CHECK(l.bars[1].margin[3] == 4);
+  CHECK(l.bars[1].id == "bar1");
+}
+
+TEST_CASE("state: round trip") {
+  Config c;
+  c.theme = "tidepool";
+  c.layout = "sidebar";
+  c.wallpaper = "/x/y.png";
+  std::string txt = serialize_state(c, true), err;
+  Config d;
+  bool dnd = false;
+  CHECK(parse_state(txt, d, dnd, err));
+  CHECK(d.theme == "tidepool");
+  CHECK(d.layout == "sidebar");
+  CHECK(d.wallpaper == "/x/y.png");
+  CHECK(dnd);
+}
+
+TEST_CASE("loop: timers coalesce and repeat, cancel works, idle sleeps") {
+  EventLoop loop;
+  int a = 0, b = 0, rep = 0;
+  loop.add_timer(20, 0, [&] { ++a; }, 30);
+  loop.add_timer(35, 0, [&] { ++b; }, 30);  // within a's slack window => same wakeup
+  auto id = loop.add_timer(10, 0, [&] { FAIL("cancelled timer fired"); });
+  loop.cancel_timer(id);
+  loop.add_timer(15, 15, [&] { ++rep; }, 5);
+  uint64_t w0 = loop.wakeups();
+  uint64_t t0 = mono_ms();
+  while (mono_ms() - t0 < 120) loop.run_once(60);
+  CHECK(a == 1);
+  CHECK(b == 1);
+  CHECK(rep >= 5);
+  CHECK(loop.timer_count() == 1);  // only the repeating one remains
+  CHECK(loop.wakeups() - w0 < 40);
+}
+TEST_CASE("loop: no timers => epoll_wait blocks for the full timeout") {
+  EventLoop loop;
+  uint64_t t0 = mono_ms();
+  loop.run_once(80);
+  CHECK(mono_ms() - t0 >= 70);
+  CHECK(loop.timer_count() == 0);
+}
+TEST_CASE("loop: deferred callbacks run once, in order, including nested") {
+  EventLoop loop;
+  std::string order;
+  loop.defer([&] {
+    order += "a";
+    loop.defer([&] { order += "c"; });
+  });
+  loop.defer([&] { order += "b"; });
+  loop.run_once(0);
+  CHECK(order == "abc");
+}
+
+TEST_CASE("hypr: event parsing and workspace/client/monitor json") {
+  std::string n, d;
+  CHECK(Hypr::parse_event("workspacev2>>3,code", n, d));
+  CHECK(n == "workspacev2");
+  CHECK(d == "3,code");
+  CHECK(Hypr::parse_event("windowtitlev2>>0xabc,a>>b", n, d));
+  CHECK(d == "0xabc,a>>b");
+  CHECK_FALSE(Hypr::parse_event("garbage", n, d));
+  CHECK_FALSE(Hypr::parse_event(">>x", n, d));
+  auto ws = Hypr::parse_workspaces(*Json::parse(R"([{"id":2,"name":"2","monitor":"DP-1","windows":3},{"id":1,"name":"1","monitor":"DP-1","windows":0}])"));
+  REQUIRE(ws.size() == 2);
+  CHECK(ws[0].id == 1);  // sorted
+  CHECK(ws[1].windows == 3);
+  std::string focused;
+  auto m = Hypr::parse_monitors_active(*Json::parse(R"([{"name":"A","focused":false,"activeWorkspace":{"id":1}},{"name":"B","focused":true,"activeWorkspace":{"id":7}}])"), focused);
+  CHECK(focused == "B");
+  CHECK(m["B"] == 7);
+  auto cl = Hypr::parse_clients(*Json::parse(R"([{"address":"0x1","class":"foot","title":"t","workspace":{"id":4}},{"address":"0x2","class":"","title":""}])"));
+  REQUIRE(cl.size() == 1);
+  CHECK(cl[0].workspace == 4);
+}
+
+TEST_CASE("apps: desktop entry parsing") {
+  AppEntry a;
+  std::string txt = "[Desktop Entry]\nType=Application\nName=Files\nName[de]=Dateien\nExec=nautilus --new-window %U\nIcon=org.gnome.Nautilus\n[Desktop Action x]\nName=Other\n";
+  CHECK(Apps::parse_desktop(txt, "files", "", a));
+  CHECK(a.name == "Files");
+  CHECK(a.exec == "nautilus --new-window");
+  CHECK(Apps::parse_desktop(txt, "files", "de", a));
+  CHECK(a.name == "Dateien");
+  CHECK_FALSE(Apps::parse_desktop("[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true\n", "x", "", a));
+  CHECK_FALSE(Apps::parse_desktop("[Desktop Entry]\nType=Link\nName=X\nExec=x\n", "x", "", a));
+  CHECK_FALSE(Apps::parse_desktop("[Desktop Entry]\nType=Application\nExec=x\n", "x", "", a));
+  CHECK(Apps::strip_field_codes("a %f b %% c %U") == "a  b % c");
+}
+TEST_CASE("apps: fuzzy ranking prefers exact > prefix > word > substring > subsequence") {
+  int exact = Apps::fuzzy_score("firefox", "Firefox"), pre = Apps::fuzzy_score("fire", "Firefox"), word = Apps::fuzzy_score("fox", "Mozilla fox"),
+      sub = Apps::fuzzy_score("ref", "Firefox"), seq = Apps::fuzzy_score("ffx", "Firefox"), none = Apps::fuzzy_score("zzz", "Firefox");
+  CHECK(exact > pre);
+  CHECK(pre > word);
+  CHECK(word > sub);
+  CHECK(sub > seq);
+  CHECK(seq > 0);
+  CHECK(none == 0);
+}
+
+TEST_CASE("notifd: markup stripping") {
+  CHECK(NotifD::strip_markup("<b>Hi</b> &amp; <i>bye</i>") == "Hi & bye");
+  CHECK(NotifD::strip_markup("a<br/>b") == "a\nb");
+  CHECK(NotifD::strip_markup("1 < 2 and 3 > 2") == "1 < 2 and 3 > 2");
+  CHECK(NotifD::strip_markup("<a href=\"x\">link</a>") == "link");
+}
+
+TEST_CASE("ipc: dispatch, errors, exceptions") {
+  EventLoop loop;
+  IpcServer s(loop);
+  s.on("echo", [](const Json& a) { return a; });
+  s.on("boom", [](const Json&) -> Json { throw std::runtime_error("nope"); });
+  auto r = Json::parse(s.handle_line(R"({"cmd":"echo","args":{"x":1}})"));
+  CHECK((*r)["ok"].as_bool());
+  CHECK((*r)["data"]["x"].as_int() == 1);
+  r = Json::parse(s.handle_line(R"({"cmd":"boom"})"));
+  CHECK_FALSE((*r)["ok"].as_bool());
+  CHECK((*r)["error"].as_str() == "nope");
+  r = Json::parse(s.handle_line(R"({"cmd":"missing"})"));
+  CHECK_FALSE((*r)["ok"].as_bool());
+  r = Json::parse(s.handle_line("not json"));
+  CHECK_FALSE((*r)["ok"].as_bool());
+}
+
+TEST_CASE("ipc: real socket round trip") {
+  EventLoop loop;
+  IpcServer s(loop);
+  s.on("ping", [](const Json&) { return Json("pong"); });
+  std::string path = "/tmp/ps-test-" + std::to_string(getpid()) + ".sock";
+  REQUIRE(s.start(path));
+  Json reply;
+  bool done = false;
+  std::thread t;  // client in a thread so the loop can serve it
+  pid_t pid = fork();
+  if (pid == 0) {
+    Json req;
+    req.set("cmd", "ping");
+    bool ok = ipc_request(path, req, reply);
+    _exit(ok && reply["data"].as_str() == "pong" ? 0 : 1);
+  }
+  uint64_t t0 = mono_ms();
+  int st = -1;
+  while (mono_ms() - t0 < 2000 && !done) {
+    loop.run_once(50);
+    if (waitpid(pid, &st, WNOHANG) == pid) done = true;
+  }
+  CHECK(done);
+  CHECK(WIFEXITED(st));
+  CHECK(WEXITSTATUS(st) == 0);
+}
+
+TEST_CASE("battery: sysfs parsing from a fake tree") {
+  char tmpl[] = "/tmp/ps-bat-XXXXXX";
+  std::string root = mkdtemp(tmpl);
+  mkdir((root + "/BAT0").c_str(), 0755);
+  mkdir((root + "/AC").c_str(), 0755);
+  write_file_atomic(root + "/BAT0/type", "Battery\n");
+  write_file_atomic(root + "/BAT0/capacity", "42\n");
+  write_file_atomic(root + "/BAT0/status", "Discharging\n");
+  write_file_atomic(root + "/BAT0/energy_now", "20000000\n");
+  write_file_atomic(root + "/BAT0/power_now", "10000000\n");
+  write_file_atomic(root + "/AC/type", "Mains\n");
+  write_file_atomic(root + "/AC/online", "0\n");
+  EventLoop loop;
+  Battery b(loop);
+  b.set_sysfs_root(root);
+  CHECK(b.start());
+  CHECK(b.percent() == 42);
+  CHECK_FALSE(b.charging());
+  CHECK(b.minutes_left() == 120);
+  write_file_atomic(root + "/BAT0/status", "Charging\n");
+  write_file_atomic(root + "/AC/online", "1\n");
+  b.read_now();
+  CHECK(b.charging());
+  CHECK(b.plugged());
+}
+
+TEST_CASE("lock: dot count is bounded") {
+  CHECK(lock_dot_count(0) == 0);
+  CHECK(lock_dot_count(5) == 5);
+  CHECK(lock_dot_count(1000) == 24);
+}

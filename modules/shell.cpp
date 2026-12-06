@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: MIT
+#include "modules/shell.hpp"
+
+#include <dirent.h>
+#include <sys/stat.h>
+#include <functional>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <set>
+
+#include "modules/bar.hpp"
+#include "modules/launcher.hpp"
+#include "modules/overlays.hpp"
+#include "modules/panel.hpp"
+#include "modules/wallpaper.hpp"
+
+namespace ps {
+
+// ---- icons --------------------------------------------------------------------------------------------------------
+cairo_surface_t* IconCache::get(const std::string& name) {
+  auto it = map_.find(name);
+  if (it != map_.end()) return it->second;
+  cairo_surface_t* out = nullptr;
+  std::string path = Apps::icon_png(name, 48);
+  if (!path.empty()) {
+    cairo_surface_t* s = cairo_image_surface_create_from_png(path.c_str());
+    if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
+      int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s);
+      if (w > 72 || h > 72) {  // bound memory: icons are drawn at <= ~54 device px
+        out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64);
+        cairo_t* cr = cairo_create(out);
+        cairo_scale(cr, 64.0 / w, 64.0 / h);
+        cairo_set_source_surface(cr, s, 0, 0);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+        cairo_paint(cr);
+        cairo_destroy(cr);
+        cairo_surface_destroy(s);
+      } else out = s;
+    } else cairo_surface_destroy(s);
+  }
+  map_[name] = out;
+  return out;
+}
+void IconCache::clear() {
+  for (auto& [k, s] : map_)
+    if (s) cairo_surface_destroy(s);
+  map_.clear();
+}
+
+void AppIconW::draw_self(Painter& p) {
+  cairo_surface_t* s = icon_.empty() ? nullptr : sh_.icons.get(icon_);
+  Rect r{rect.x + (rect.w - size_) / 2, rect.y + (rect.h - size_) / 2, size_, size_};
+  if (s) {
+    cairo_save(p.cr);
+    cairo_translate(p.cr, r.x, r.y);
+    cairo_scale(p.cr, size_ / cairo_image_surface_get_width(s), size_ / cairo_image_surface_get_height(s));
+    cairo_set_source_surface(p.cr, s, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(p.cr), CAIRO_FILTER_GOOD);
+    cairo_paint(p.cr);
+    cairo_restore(p.cr);
+    return;
+  }
+  // letter avatar: deterministic colour from the name
+  const Theme& th = sh_.theme;
+  uint32_t h = 2166136261u;
+  for (unsigned char c : name_) h = (h ^ c) * 16777619u;
+  const Color pal[] = {th.accent, th.ok, th.warn, th.danger, th.accent.mix(th.text, 0.35f), th.ok.mix(th.accent, 0.5f)};
+  Color c = pal[h % 6];
+  p.fill_rrect(r, size_ * 0.28f, c.with_alpha(0.9f));
+  std::string letter = name_.empty() ? "?" : name_.substr(0, 1);
+  if (!name_.empty() && (uint8_t(name_[0]) & 0x80)) {  // keep a whole UTF-8 sequence
+    size_t n = 1;
+    while (n < name_.size() && (uint8_t(name_[n]) & 0xC0) == 0x80) ++n;
+    letter = name_.substr(0, n);
+  }
+  for (auto& ch : letter) ch = char(std::toupper(uint8_t(ch)));
+  p.text_centered(letter, TextStyle{size_ * 0.5f, 700}, r, th.dark ? Color{0.08f, 0.08f, 0.1f, 1} : Color{1, 1, 1, 1});
+}
+
+// ---- shell --------------------------------------------------------------------------------------------------------
+Shell::Shell(EventLoop& l, Display& d, Paths p)
+    : loop(l), dpy(d), paths(std::move(p)), hypr(l), battery(l), audio(l), notifd(l), sys(l), ipc(l) {}
+Shell::~Shell() {
+  bars_.reset();
+  launcher_.reset();
+  panel_.reset();
+  osd_.reset();
+  toasts_.reset();
+  wallpaper_.reset();
+  if (lock_pidfd_ >= 0) {
+    loop.remove_fd(lock_pidfd_);
+    ::close(lock_pidfd_);
+  }
+}
+
+static std::vector<std::string> font_files(const Paths& p) {
+  std::vector<std::string> v;
+  for (const char* f : {"Inter-Regular.otf", "Inter-Medium.otf", "Inter-SemiBold.otf"})
+    if (std::string path = p.find(std::string("assets/fonts/") + f); !path.empty()) v.push_back(path);
+  return v;
+}
+
+bool Shell::init() {
+  cfg = load_config(paths);
+  {  // dnd persists across restarts
+    std::string txt, err;
+    Config tmp;
+    if (read_file(paths.state_file, txt)) parse_state(txt, tmp, dnd, err);
+  }
+  theme = load_theme(paths, cfg.theme);
+  layout = load_layout(paths, cfg.layout);
+  text_init(theme.font_ui, font_files(paths));
+  sprites.load(paths, theme.sprite_pack);
+  notifd.dnd = dnd;
+
+  hypr.connect();
+  battery.start();
+  audio.start();
+  notifd.start();
+  sys.start();
+  apps.load_usage(paths.user_data + "/usage.txt");
+
+  // OSD on volume / brightness changes (skipped while the control centre is open: its sliders already show them)
+  static float last_vol = -1;
+  static bool last_mute = false;
+  audio.changed.connect([this] {
+    if (!audio.available()) return;
+    bool diff = last_vol >= 0 && (std::fabs(audio.volume() - last_vol) > 0.004f || audio.muted() != last_mute);
+    last_vol = audio.volume();
+    last_mute = audio.muted();
+    if (diff && !(panel_ && panel_->is_open())) show_osd("volume", audio.volume(), audio.muted());
+  });
+  static float last_br = -1;
+  sys.brightness_changed.connect([this] {
+    bool diff = last_br >= 0 && std::fabs(sys.brightness() - last_br) > 0.004f;
+    last_br = sys.brightness();
+    if (diff && !(panel_ && panel_->is_open())) show_osd("brightness", sys.brightness());
+  });
+  last_br = sys.brightness();
+
+  dpy.on_output_added = [this](Output& o) {
+    if (wallpaper_) wallpaper_->add_output(o);
+    if (bars_) bars_->add_output(o);
+  };
+  dpy.on_output_removed = [this](Output& o) {
+    if (bars_) bars_->remove_output(o);
+    if (wallpaper_) wallpaper_->remove_output(o);
+  };
+
+  register_ipc();
+  if (!ipc.start(ipc_socket_path())) return false;
+  rebuild_ui();
+  hypr.reloaded.connect([this] { reload(); });
+  return true;
+}
+
+void Shell::rebuild_ui() {
+  close_launcher();
+  close_panel();
+  bars_.reset();
+  toasts_.reset();
+  osd_.reset();
+  wallpaper_.reset();
+  launcher_ = std::make_unique<Launcher>(*this);
+  panel_ = std::make_unique<ControlCenter>(*this);
+  osd_ = std::make_unique<Osd>(*this);
+  wallpaper_ = std::make_unique<WallpaperManager>(*this);
+  wallpaper_->build();
+  bars_ = std::make_unique<BarManager>(*this);
+  bars_->build();
+  toasts_ = std::make_unique<Toasts>(*this);
+  style_changed.emit();
+}
+
+void Shell::reload() {
+  Config old = cfg;
+  cfg = load_config(paths);
+  theme = load_theme(paths, cfg.theme);
+  layout = load_layout(paths, cfg.layout);
+  text_set_family(theme.font_ui);
+  sprites.load(paths, theme.sprite_pack);
+  icons.clear();
+  rebuild_ui();
+  LOGI("shell", "reloaded (theme=%s layout=%s)", cfg.theme.c_str(), cfg.layout.c_str());
+}
+
+void Shell::save_state() {
+  ::mkdir((paths.user_data).c_str(), 0755);
+  size_t slash = paths.state_file.rfind('/');
+  std::string dir = paths.state_file.substr(0, slash);
+  ::mkdir(dir.substr(0, dir.rfind('/')).c_str(), 0755);
+  ::mkdir(dir.c_str(), 0755);
+  write_file_atomic(paths.state_file, serialize_state(cfg, dnd));
+}
+
+// ---- actions ------------------------------------------------------------------------------------------------------
+void Shell::toggle_launcher() { launcher_ ? launcher_->toggle() : void(); }
+void Shell::open_launcher() { if (launcher_) launcher_->open(); }
+void Shell::close_launcher() { if (launcher_) launcher_->close(); }
+void Shell::toggle_panel() { if (panel_) panel_->toggle(); }
+void Shell::close_panel() { if (panel_) panel_->close(); }
+
+bool Shell::set_theme(const std::string& name) {
+  if (paths.find("themes/" + name + ".toml").empty()) return false;
+  cfg.theme = name;
+  theme = load_theme(paths, name);
+  text_set_family(theme.font_ui);
+  sprites.load(paths, theme.sprite_pack);
+  cfg.wallpaper.clear();  // a theme brings its own wallpaper
+  save_state();
+  loop.defer([this] { rebuild_ui(); });
+  return true;
+}
+bool Shell::set_layout(const std::string& id) {
+  if (paths.find("layouts/" + id + ".toml").empty()) return false;
+  cfg.layout = id;
+  layout = load_layout(paths, id);
+  save_state();
+  loop.defer([this] { rebuild_ui(); });
+  return true;
+}
+bool Shell::set_wallpaper(const std::string& path) {
+  std::string p = expand_home(path);
+  if (!path.empty() && access(p.c_str(), R_OK) != 0) return false;
+  cfg.wallpaper = path;
+  save_state();
+  if (wallpaper_) wallpaper_->build();
+  return true;
+}
+
+std::vector<std::string> Shell::wallpaper_candidates() const {
+  std::set<std::string> found;
+  std::vector<std::string> dirs = {paths.user_cfg + "/wallpapers", expand_home("~/Pictures/Wallpapers"), expand_home("~/Pictures/wallpapers")};
+  for (auto& d : paths.data_dirs) dirs.push_back(d + "/assets/wallpapers");
+  for (auto& d : dirs) {
+    DIR* dir = opendir(d.c_str());
+    if (!dir) continue;
+    while (auto* e = readdir(dir)) {
+      std::string n = lower(e->d_name);
+      for (const char* ext : {".png", ".jpg", ".jpeg"})
+        if (n.size() > std::strlen(ext) && n.compare(n.size() - std::strlen(ext), std::strlen(ext), ext) == 0) found.insert(d + "/" + e->d_name);
+    }
+    closedir(dir);
+  }
+  return {found.begin(), found.end()};
+}
+void Shell::next_wallpaper() {
+  auto c = wallpaper_candidates();
+  if (c.empty()) return;
+  std::string cur = cfg.wallpaper.empty() ? theme.wallpaper : cfg.wallpaper;
+  size_t i = 0;
+  for (; i < c.size(); ++i)
+    if (c[i] == cur) break;
+  set_wallpaper(c[(i + 1) % c.size()]);
+}
+
+void Shell::set_dnd(bool on) {
+  dnd = on;
+  notifd.dnd = on;
+  save_state();
+  dnd_changed.emit();
+}
+
+void Shell::show_osd(const std::string& kind, float value, bool muted) {
+  if (osd_) osd_->show(kind, value, muted);
+}
+
+void Shell::power_action(const std::string& w) {
+  if (w == "lock") lock_screen();
+  else if (w == "suspend") Apps::spawn_shell("systemctl suspend");
+  else if (w == "logout") {
+    if (!hypr.dispatch("exit")) Apps::spawn_shell("loginctl terminate-session \"$XDG_SESSION_ID\"");
+  } else if (w == "reboot") Apps::spawn_shell("systemctl reboot");
+  else if (w == "poweroff") Apps::spawn_shell("systemctl poweroff");
+}
+
+void Shell::lock_screen() {
+  if (lock_pidfd_ >= 0) return;
+  pid_t pid = fork();
+  if (pid < 0) return;
+  if (pid == 0) {
+    execl("/proc/self/exe", "pokeshell", "lock", nullptr);
+    _exit(127);
+  }
+  int fd = int(syscall(SYS_pidfd_open, pid, 0));
+  if (fd < 0) {
+    waitpid(pid, nullptr, 0);
+    return;
+  }
+  lock_pidfd_ = fd;
+  loop.add_fd(fd, EPOLLIN, [this, pid](uint32_t) {
+    int st = 0;
+    waitpid(pid, &st, 0);
+    loop.remove_fd(lock_pidfd_);
+    ::close(lock_pidfd_);
+    lock_pidfd_ = -1;
+    if (!(WIFEXITED(st) && WEXITSTATUS(st) == 0)) LOGW("lock", "lock process exited abnormally (status %d)", st);
+  });
+}
+
+// ---- timers that exist only while somebody needs them -------------------------------------------------------------
+void Shell::need_minute(bool on) {
+  minute_users_ += on ? 1 : -1;
+  if (minute_users_ > 0 && !minute_timer_) {
+    std::function<void()> arm;
+    static std::function<void()> tick;
+    tick = [this] {
+      minute_timer_ = 0;
+      minute_tick.emit();
+      if (minute_users_ > 0) {
+        time_t t = ::time(nullptr);
+        minute_timer_ = loop.add_timer(uint64_t(60 - t % 60) * 1000 + 50, 0, [this] { tick(); }, 1000);
+      }
+    };
+    time_t t = ::time(nullptr);
+    minute_timer_ = loop.add_timer(uint64_t(60 - t % 60) * 1000 + 50, 0, [this] { tick(); }, 1000);
+  } else if (minute_users_ <= 0 && minute_timer_) {
+    loop.cancel_timer(minute_timer_);
+    minute_timer_ = 0;
+    minute_users_ = 0;
+  }
+}
+void Shell::need_sprite_anim(bool on) {
+  sprite_users_ += on ? 1 : -1;
+  if (sprite_users_ > 0 && !sprite_timer_ && cfg.sprite_animation) {
+    sprite_timer_ = loop.add_timer(uint64_t(cfg.sprite_period_ms), uint64_t(cfg.sprite_period_ms), [this] {
+      sprite_frame ^= 1;
+      sprite_tick.emit();
+    }, 100);
+  } else if (sprite_users_ <= 0 && sprite_timer_) {
+    loop.cancel_timer(sprite_timer_);
+    sprite_timer_ = 0;
+    sprite_users_ = 0;
+  }
+}
+
+// ---- status + IPC -------------------------------------------------------------------------------------------------
+static long proc_kb(const char* file, const char* key) {
+  std::string t;
+  if (!read_file(file, t)) return -1;
+  for (auto& l : split(t, '\n'))
+    if (l.rfind(key, 0) == 0) return std::atol(l.c_str() + std::strlen(key));
+  return -1;
+}
+
+Json Shell::status() const {
+  Json j;
+  j.set("version", "0.1.0");
+  j.set("theme", cfg.theme);
+  j.set("layout", cfg.layout);
+  Json outs;
+  outs.arr_mut();
+  for (auto& o : dpy.outputs) {
+    Json oj;
+    oj.set("name", o->name);
+    oj.set("width", o->px_w);
+    oj.set("height", o->px_h);
+    oj.set("scale", o->scale);
+    outs.push(oj);
+  }
+  j.set("outputs", outs);
+  j.set("bars", bars_ ? int(bars_->surface_count()) : 0);
+  j.set("hyprland", hypr.available());
+  j.set("audio", audio.available());
+  j.set("battery", battery.present());
+  j.set("notifications_daemon", true);
+  j.set("dnd", dnd);
+  j.set("unread", int(notifd.unread()));
+  j.set("launcher_open", launcher_ && launcher_->is_open());
+  j.set("panel_open", panel_ && panel_->is_open());
+  Json m;
+  m.set("rss_kb", double(proc_kb("/proc/self/status", "VmRSS:")));
+  m.set("pss_kb", double(proc_kb("/proc/self/smaps_rollup", "Pss:")));
+  m.set("private_kb", double(proc_kb("/proc/self/smaps_rollup", "Private_Dirty:")));
+  j.set("memory", m);
+  j.set("loop_wakeups", double(loop.wakeups()));
+  j.set("timers", int(const_cast<EventLoop&>(loop).timer_count()));
+  return j;
+}
+
+static Json str_list(const std::vector<std::string>& v) {
+  Json a;
+  a.arr_mut();
+  for (auto& s : v) a.push(s);
+  return a;
+}
+
+void Shell::register_ipc() {
+  ipc.on("ping", [](const Json&) { return Json("pong"); });
+  ipc.on("status", [this](const Json&) { return status(); });
+  ipc.on("commands", [this](const Json&) { return str_list(ipc.commands()); });
+  ipc.on("launcher.toggle", [this](const Json&) { toggle_launcher(); return Json(true); });
+  ipc.on("launcher.open", [this](const Json&) { open_launcher(); return Json(true); });
+  ipc.on("launcher.close", [this](const Json&) { close_launcher(); return Json(true); });
+  ipc.on("launcher.query", [this](const Json& a) {
+    open_launcher();
+    launcher_->set_query(a["text"].as_str());
+    return Json(int(launcher_->result_count()));
+  });
+  ipc.on("panel.toggle", [this](const Json&) { toggle_panel(); return Json(true); });
+  ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
+  ipc.on("theme.list", [this](const Json&) { return str_list(paths.list_names("themes", ".toml")); });
+  ipc.on("theme.set", [this](const Json& a) {
+    if (!set_theme(a["name"].as_str())) throw std::runtime_error("unknown theme '" + a["name"].as_str() + "'");
+    return Json(true);
+  });
+  ipc.on("layout.list", [this](const Json&) { return str_list(paths.list_names("layouts", ".toml")); });
+  ipc.on("layout.set", [this](const Json& a) {
+    if (!set_layout(a["name"].as_str())) throw std::runtime_error("unknown layout '" + a["name"].as_str() + "'");
+    return Json(true);
+  });
+  ipc.on("wallpaper.list", [this](const Json&) { return str_list(wallpaper_candidates()); });
+  ipc.on("wallpaper.next", [this](const Json&) { next_wallpaper(); return Json(true); });
+  ipc.on("wallpaper.set", [this](const Json& a) {
+    if (!set_wallpaper(a["path"].as_str())) throw std::runtime_error("cannot read " + a["path"].as_str());
+    return Json(true);
+  });
+  auto vol = [this](float v) {
+    if (!audio.available()) throw std::runtime_error("no audio server");
+    audio.set_volume(v);
+    show_osd("volume", audio.volume(), audio.muted());
+  };
+  ipc.on("volume.get", [this](const Json&) { return Json(double(audio.volume())); });
+  ipc.on("volume.set", [this, vol](const Json& a) { vol(float(a["value"].as_num()) / (a["value"].as_num() > 1.5 ? 100.f : 1.f)); return Json(true); });
+  ipc.on("volume.up", [this, vol](const Json& a) { vol(audio.volume() + float(a["step"].as_num(5)) / 100.f); return Json(true); });
+  ipc.on("volume.down", [this, vol](const Json& a) { vol(audio.volume() - float(a["step"].as_num(5)) / 100.f); return Json(true); });
+  ipc.on("volume.mute", [this](const Json&) {
+    if (!audio.available()) throw std::runtime_error("no audio server");
+    audio.toggle_mute();
+    show_osd("volume", audio.volume(), audio.muted());
+    return Json(true);
+  });
+  auto bri = [this](float v) {
+    if (!sys.has_brightness()) throw std::runtime_error("no backlight");
+    sys.set_brightness(v);
+    show_osd("brightness", sys.brightness());
+  };
+  ipc.on("brightness.set", [this, bri](const Json& a) { bri(float(a["value"].as_num()) / (a["value"].as_num() > 1.0 ? 100.f : 1.f)); return Json(true); });
+  ipc.on("brightness.up", [this, bri](const Json& a) { bri(sys.brightness() + float(a["step"].as_num(5)) / 100.f); return Json(true); });
+  ipc.on("brightness.down", [this, bri](const Json& a) { bri(sys.brightness() - float(a["step"].as_num(5)) / 100.f); return Json(true); });
+  ipc.on("dnd.toggle", [this](const Json&) { set_dnd(!dnd); return Json(dnd); });
+  ipc.on("dnd.set", [this](const Json& a) { set_dnd(a["on"].as_bool(true)); return Json(dnd); });
+  ipc.on("osd.show", [this](const Json& a) {
+    show_osd(a["kind"].as_str().empty() ? "volume" : a["kind"].as_str(), float(a["value"].as_num(0.5)), a["muted"].as_bool());
+    return Json(true);
+  });
+  ipc.on("notify", [this](const Json& a) {
+    Notification n;
+    n.app = a["app"].as_str().empty() ? "pokeshell" : a["app"].as_str();
+    n.summary = a["summary"].as_str();
+    n.body = a["body"].as_str();
+    n.icon = a["icon"].as_str();
+    n.urgency = a["urgency"].as_int(1);
+    n.expire_ms = a["timeout"].as_int(-1);
+    for (auto& act : a["actions"].arr()) n.actions.emplace_back(act.as_str(), act.as_str());
+    return Json(double(notifd.add(std::move(n))));
+  });
+  ipc.on("notify.close", [this](const Json& a) { notifd.close(uint32_t(a["id"].as_int()), 3); return Json(true); });
+  ipc.on("lock", [this](const Json&) { lock_screen(); return Json(true); });
+  ipc.on("reload", [this](const Json&) { loop.defer([this] { reload(); }); return Json(true); });
+  ipc.on("quit", [this](const Json&) { loop.defer([this] { loop.quit(0); }); return Json(true); });
+#ifdef PS_TESTHOOKS
+  // Synthetic input for CI: drives the real widget tree through the same Surface::handle_* entry points as Wayland.
+  auto find = [this](const std::string& name) -> Surface* {
+    if (name == "launcher") return launcher_ ? launcher_->card_surface() : nullptr;
+    if (name == "panel") return panel_ ? panel_->surface() : nullptr;
+    if (name == "osd") return osd_ ? osd_->surface() : nullptr;
+    if (name == "toast") return toasts_ ? toasts_->surface() : nullptr;
+    if (name.rfind("bar:", 0) == 0 && bars_) return bars_->find(name.substr(4));
+    return nullptr;
+  };
+  ipc.on("test.surfaces", [this, find](const Json&) {
+    Json o;
+    for (const char* n : {"launcher", "panel", "osd", "toast"})
+      if (Surface* s = find(n)) o.set(n, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));
+    if (bars_)
+      for (Surface* s : bars_->surfaces()) o.set("bar:" + s->spec().ns, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));
+    return o;
+  });
+  ipc.on("test.click", [find](const Json& a) {
+    Surface* s = find(a["surface"].as_str());
+    if (!s) throw std::runtime_error("no such surface");
+    float x = float(a["x"].as_num()), y = float(a["y"].as_num());
+    uint32_t b = a["button"].as_int(0) == 1 ? BTN_RIGHT : BTN_LEFT;
+    s->handle_pointer({PtrEvent::Motion, x, y, 0, 0});
+    s->handle_pointer({PtrEvent::Press, x, y, b, 0});
+    s->handle_pointer({PtrEvent::Release, x, y, b, 0});
+    return Json(true);
+  });
+  ipc.on("test.key", [find](const Json& a) {
+    Surface* s = find(a["surface"].as_str());
+    if (!s) throw std::runtime_error("no such surface");
+    KeyEvent e;
+    e.sym = uint32_t(a["sym"].as_int());
+    e.utf8 = a["text"].as_str();
+    e.ctrl = a["ctrl"].as_bool();
+    s->handle_key(e);
+    return Json(true);
+  });
+  ipc.on("test.tree", [find, this](const Json& a) {
+    Surface* s = find(a["surface"].as_str());
+    if (!s || !s->root()) throw std::runtime_error("no such surface");
+    Json out;
+    std::function<void(Widget*, int)> walk = [&](Widget* w, int d) {
+      if (!w->visible) return;
+      Json n;
+      n.set("d", d);
+      n.set("x", w->rect.x), n.set("y", w->rect.y), n.set("w", w->rect.w), n.set("h", w->rect.h);
+      if (dynamic_cast<Button*>(w)) n.set("button", true);
+      if (auto* l = dynamic_cast<Label*>(w)) n.set("text", l->text());
+      out.push(n);
+      for (auto& k : w->kids) walk(k.get(), d + 1);
+    };
+    out = Json(Json::Array{});
+    walk(s->root(), 0);
+    return out;
+  });
+#endif
+}
+
+}  // namespace ps

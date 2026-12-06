@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""End-to-end checks against a running dev session (tools/dev-session.sh must have been run; env in /tmp/ps-env.sh).
+Drives the real shell through its IPC test hooks, the fake Hyprland, and the session D-Bus. Exit code != 0 on failure."""
+import json, os, socket, subprocess, sys, time
+
+env = {}
+for line in open("/tmp/ps-env.sh"):
+    if line.startswith("export "):
+        for part in line[7:].split("; export "):
+            k, _, v = part.strip().rstrip(";").partition("=")
+            env[k] = v.strip("'")
+os.environ.update(env)
+sock = f"{env['XDG_RUNTIME_DIR']}/pokeshell/{env['WAYLAND_DISPLAY']}.sock"
+hypr_log = f"{env['XDG_RUNTIME_DIR']}/hypr/fake/requests.log"
+fails = 0
+
+def ipc(cmd, **args):
+    s = socket.socket(socket.AF_UNIX); s.connect(sock)
+    s.sendall((json.dumps({"cmd": cmd, "args": args}) + "\n").encode()); data = b""
+    while not data.endswith(b"\n"):
+        c = s.recv(65536)
+        if not c: break
+        data += c
+    return json.loads(data)
+def check(name, cond, extra=""):
+    global fails
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+    if not cond: fails += 1
+def settle(t=0.35): time.sleep(t)
+
+st = ipc("status")["data"]
+check("status: 3 island bars, hyprland connected", st["bars"] == 3 and st["hyprland"] is True, st)
+check("status: output 1366x768", st["outputs"][0]["width"] == 1366)
+
+# --- workspace click -> Hyprland dispatch ------------------------------------------------------------------------------
+tree = ipc("test.tree", surface="bar:island-left")["data"]
+buttons = [n for n in tree if n.get("button")]
+check("workspaces: 5 buttons on the left pill", len(buttons) == 5, len(buttons))
+if len(buttons) >= 3:
+    b = buttons[2]
+    ipc("test.click", surface="bar:island-left", x=b["x"] + b["w"] / 2, y=b["y"] + b["h"] / 2)
+    settle()
+    check("click ws3 sends 'dispatch workspace 3'", "dispatch workspace 3" in open(hypr_log).read())
+    tree2 = ipc("test.tree", surface="bar:island-left")["data"]
+    check("bar re-laid out after workspace event (still 5 buttons)", len([n for n in tree2 if n.get("button")]) >= 5)
+
+# --- launcher ---------------------------------------------------------------------------------------------------------
+n = ipc("launcher.query", text="libre")["data"]
+settle()
+check("launcher: query 'libre' finds apps", n > 0, n)
+check("launcher surface exists", "launcher" in ipc("test.surfaces")["data"])
+ipc("test.key", surface="launcher", sym=0xff54)   # Down
+ipc("test.key", surface="launcher", sym=0xff1b)   # Escape (closes on defer)
+settle()
+check("launcher: Escape closes it", "launcher" not in ipc("test.surfaces")["data"])
+n = ipc("launcher.query", text="zzzzqqq")["data"]
+check("launcher: nonsense query -> 0 results, no crash", n == 0)
+ipc("launcher.close")
+
+# --- notifications over real D-Bus -------------------------------------------------------------------------------------
+subprocess.run(["notify-send", "-a", "itest", "Hello from D-Bus", "<b>bold</b> body"], check=False)
+settle(0.5)
+surf = ipc("test.surfaces")["data"]
+check("D-Bus notify-send creates a toast", "toast" in surf, surf)
+tree = ipc("test.tree", surface="toast")["data"]
+texts = [n.get("text") for n in tree if n.get("text")]
+check("toast shows summary and stripped markup", "Hello from D-Bus" in texts and "bold body" in texts, texts)
+ipc("notify.close", id=1); settle(0.4)
+check("closing notification removes the toast surface", "toast" not in ipc("test.surfaces")["data"])
+ipc("dnd.set", on=True)
+subprocess.run(["notify-send", "-a", "itest", "silent one"], check=False); settle(0.4)
+check("DND suppresses non-critical toast", "toast" not in ipc("test.surfaces")["data"])
+subprocess.run(["notify-send", "-u", "critical", "-a", "itest", "urgent one"], check=False); settle(0.4)
+check("DND still shows critical", "toast" in ipc("test.surfaces")["data"])
+ipc("notify.close", id=3); ipc("notify.close", id=2); ipc("dnd.set", on=False); settle()
+check("status unread counter tracks history", ipc("status")["data"]["unread"] >= 3)
+
+# --- panel ---------------------------------------------------------------------------------------------------------------
+ipc("panel.toggle"); settle(0.5)
+check("control centre opens", "panel" in ipc("test.surfaces")["data"])
+tree = ipc("test.tree", surface="panel")["data"]
+chips = [n for n in tree if n.get("button")]
+check("control centre has interactive buttons", len(chips) >= 10, len(chips))
+ipc("panel.close")
+
+# --- theme / layout switching rebuilds the UI --------------------------------------------------------------------------
+for lay, nbars in (("dock", 2), ("sidebar", 1), ("minimal", 1), ("island", 3)):
+    ipc("layout.set", name=lay); settle(0.5)
+    st = ipc("status")["data"]
+    check(f"layout {lay}: {nbars} bar surface(s)", st["layout"] == lay and st["bars"] == nbars, st["bars"])
+for th in ("tidepool", "meadow-day", "ember-night"):
+    ipc("theme.set", name=th); settle(0.4)
+    check(f"theme {th} applied", ipc("status")["data"]["theme"] == th)
+check("unknown theme rejected", ipc("theme.set", name="nope")["ok"] is False)
+check("unknown command rejected", ipc("does.not.exist")["ok"] is False)
+check("OSD shows", ipc("osd.show", kind="volume", value=0.4)["ok"]); settle(0.3)
+check("OSD surface exists", "osd" in ipc("test.surfaces")["data"])
+time.sleep(1.8)
+check("OSD auto-hides", "osd" not in ipc("test.surfaces")["data"])
+check("shell still alive", ipc("ping")["data"] == "pong")
+print(f"\n{fails} failure(s)")
+sys.exit(1 if fails else 0)

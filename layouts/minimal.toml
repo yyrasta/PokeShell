@@ -1,0 +1,11 @@
+id = "minimal"
+title = "Minimal"
+[[bar]]
+id = "top"
+edge = "top"
+thickness = 26
+length = "full"
+style = "flat"
+start = ["workspaces"]
+center = ["clock"]
+end = ["battery", "volume", "cc_btn"]

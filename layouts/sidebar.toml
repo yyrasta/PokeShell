@@ -1,0 +1,11 @@
+id = "sidebar"
+title = "Sidebar"
+[[bar]]
+id = "side"
+edge = "left"
+thickness = 58
+length = "full"
+style = "flat"
+start = ["sprite", "launcher_btn", "workspaces"]
+center = []
+end = ["volume", "battery", "clock", "notif_bell", "cc_btn"]

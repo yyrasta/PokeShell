@@ -1,0 +1,19 @@
+# ~/.config/pokeshell/config.toml  -- every key is optional
+[general]
+theme = "ember-night"      # ember-night | tidepool | meadow-day | your own in ~/.config/pokeshell/themes/
+layout = "island"          # island | dock | sidebar | minimal
+terminal = "foot"
+time_format = "%H:%M"
+date_format = "%a %d %b"
+dock_pinned = ["firefox", "foot", "org.gnome.Nautilus"]
+idle_lock_s = 0            # 0 = never lock automatically
+[wallpaper]
+enabled = true
+# path = "~/Pictures/wall.png"
+[effects]
+blur = true                # compositor-side blur, only if the compositor supports ext-background-effect-v1
+sprite_animation = true
+sprite_period_ms = 1200
+[notifications]
+toast_timeout_ms = 6000
+osd_timeout_ms = 1400

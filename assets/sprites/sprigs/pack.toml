@@ -1,0 +1,28 @@
+name = "sprigs"
+license = "CC0-1.0"
+author = "PokeShell"
+
+[[creature]]
+name = "Sprig"
+file = "sprig.png"
+frames = 2
+
+[[creature]]
+name = "Cinder"
+file = "cinder.png"
+frames = 2
+
+[[creature]]
+name = "Pebble"
+file = "pebble.png"
+frames = 2
+
+[[creature]]
+name = "Wisp"
+file = "wisp.png"
+frames = 2
+
+[[creature]]
+name = "Dew"
+file = "dew.png"
+frames = 2

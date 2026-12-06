@@ -1,0 +1,25 @@
+name = "ember-night"
+dark = true
+[colors]
+bg         = "#12141cf0"
+surface    = "#1b1e2b"
+surface_hi = "#272b3c"
+border     = "#ffffff16"
+text       = "#eceef6"
+text_dim   = "#8f95ad"
+accent     = "#ff8c47"
+accent_fg  = "#1c1109"
+ok         = "#74d17f"
+warn       = "#f7cd4d"
+danger     = "#f2616a"
+[metrics]
+radius = 14
+radius_small = 9
+unit = 4
+border_w = 1
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/ember-night.png"
+sprite_pack = "sprigs"

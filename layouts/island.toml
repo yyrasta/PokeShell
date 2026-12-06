@@ -1,0 +1,32 @@
+id = "island"
+title = "Floating Island"
+# three detached pills, no exclusive zone for the centre one so windows can tuck under it
+[[bar]]
+id = "island-left"
+edge = "top"
+thickness = 40
+margin = [8, 0, 0, 10]
+length = "auto"
+align = "start"
+style = "pill"
+start = ["sprite", "workspaces"]
+[[bar]]
+id = "island-center"
+edge = "top"
+thickness = 40
+margin = [8, 0, 0, 0]
+length = "auto"
+align = "center"
+style = "pill"
+exclusive = false
+center = ["window_title", "clock"]
+[[bar]]
+id = "island-right"
+edge = "top"
+thickness = 40
+margin = [8, 10, 0, 0]
+length = "auto"
+align = "end"
+style = "pill"
+exclusive = false
+end = ["network", "volume", "battery", "notif_bell", "cc_btn"]
