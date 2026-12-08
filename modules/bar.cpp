@@ -430,20 +430,62 @@ std::unique_ptr<Widget> make_module(const std::string& name, ModuleCtx& c) {
 
 // ---- BarManager ---------------------------------------------------------------------------------------------------
 BarManager::~BarManager() { clear(); }
-void BarManager::clear() { bars_.clear(); }
+void BarManager::clear() {
+  bars_.clear();
+  struts_.clear();
+}
 
 void BarManager::build() {
   clear();
-  for (auto& o : sh_.dpy.outputs)
+  for (auto& o : sh_.dpy.outputs) {
     for (auto& spec : sh_.layout.bars) make(*o, spec);
+    make_struts(*o);
+  }
 }
 void BarManager::add_output(Output& o) {
   for (auto& b : bars_)
     if (b->out == &o) return;
   for (auto& spec : sh_.layout.bars) make(o, spec);
+  make_struts(o);
 }
 void BarManager::remove_output(Output& o) {
   std::erase_if(bars_, [&](auto& b) { return b->out == &o; });
+  std::erase_if(struts_, [&](auto& s) { return s.out == &o; });
+}
+
+// Why struts: wlr-layer-shell only honours an exclusive zone for a surface anchored to ONE edge (plus, optionally,
+// both perpendicular edges). A floating pill anchored top+left is a corner anchor, so compositors silently ignore its
+// zone and windows tile underneath it. Instead every bar keeps exclusive=0 and one invisible full-edge surface per
+// edge reserves exactly thickness + edge margin.
+void BarManager::make_struts(Output& o) {
+  int zone[4] = {0, 0, 0, 0};  // top right bottom left
+  for (auto& spec : sh_.layout.bars) {
+    if (!spec.exclusive) continue;
+    int idx = spec.edge == "top" ? 0 : spec.edge == "right" ? 1 : spec.edge == "bottom" ? 2 : 3;
+    zone[idx] = std::max(zone[idx], spec.thickness + std::max(0, spec.margin[idx]));
+  }
+  static const uint32_t kAnchors[4] = {
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT | ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM,
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM};
+  for (int i = 0; i < 4; ++i) {
+    if (zone[i] <= 0 || !sh_.dpy.single_pixel) continue;
+    SurfaceSpec ss;
+    ss.ns = "pokeshell-strut";
+    ss.layer = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+    ss.anchor = kAnchors[i];
+    ss.output = &o;
+    ss.exclusive = zone[i];
+    ss.pixel_catcher = true;
+    ss.catcher_alpha = 0;  // fully transparent
+    if (i == 0 || i == 2) ss.h = zone[i];
+    else ss.w = zone[i];
+    auto surf = std::make_unique<Surface>(sh_.dpy, &sh_.theme);
+    if (!surf->create(ss)) continue;
+    surf->set_input_none();
+    struts_.push_back({&o, std::move(surf)});
+  }
 }
 Surface* BarManager::find(const std::string& id, const std::string& output) {
   for (auto& b : bars_)
@@ -516,7 +558,7 @@ void BarManager::make(Output& o, const BarSpec& spec) {
   }
   ss.anchor = anchor;
   for (int i = 0; i < 4; ++i) ss.margin[i] = spec.margin[i];
-  ss.exclusive = spec.exclusive ? t : 0;
+  ss.exclusive = -1;  // ignore other surfaces' zones; space is reserved by make_struts() (corner-anchored pills cannot carry a zone)
 
   inst->surf = std::make_unique<Surface>(sh_.dpy, &sh_.theme);
   inst->surf->set_root(std::move(root));

@@ -54,12 +54,19 @@ void bg_caps(void* d, ext_background_effect_manager_v1*, uint32_t caps) {
 const ext_background_effect_manager_v1_listener kBgListener = {bg_caps};
 }  // namespace
 
+static void attach_seat_listener(Display* d);
+
 void Display::reg_global(void* data, wl_registry* r, uint32_t name, const char* iface, uint32_t ver) {
   auto* d = static_cast<Display*>(data);
   auto is = [&](const wl_interface& i) { return !std::strcmp(iface, i.name); };
   if (is(wl_compositor_interface)) d->compositor = (wl_compositor*)wl_registry_bind(r, name, &wl_compositor_interface, std::min(ver, 5u));
   else if (is(wl_shm_interface)) d->shm = (wl_shm*)wl_registry_bind(r, name, &wl_shm_interface, 1);
-  else if (is(wl_seat_interface)) d->seat = (wl_seat*)wl_registry_bind(r, name, &wl_seat_interface, std::min(ver, 5u));
+  else if (is(wl_seat_interface)) {
+    d->seat = (wl_seat*)wl_registry_bind(r, name, &wl_seat_interface, std::min(ver, 5u));
+    // The listener MUST be attached at bind time: a compositor with real input devices sends `capabilities`
+    // immediately, and libwayland silently drops events for proxies that have no listener yet.
+    attach_seat_listener(d);
+  }
   else if (is(zwlr_layer_shell_v1_interface)) d->layer_shell = (zwlr_layer_shell_v1*)wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, std::min(ver, 4u));
   else if (is(wp_viewporter_interface)) d->viewporter = (wp_viewporter*)wl_registry_bind(r, name, &wp_viewporter_interface, 1);
   else if (is(wp_fractional_scale_manager_v1_interface)) d->fractional = (wp_fractional_scale_manager_v1*)wl_registry_bind(r, name, &wp_fractional_scale_manager_v1_interface, 1);
@@ -180,6 +187,11 @@ struct SeatHandlers {
   }
 };
 
+static void attach_seat_listener(Display* d) {
+  static const wl_seat_listener sl = {SeatHandlers::caps, SeatHandlers::seat_name};
+  wl_seat_add_listener(d->seat, &sl, d);
+}
+
 void Display::setup_seat_caps(uint32_t caps) {
   static const wl_pointer_listener pl = [] {
     wl_pointer_listener l{};
@@ -285,11 +297,7 @@ bool Display::connect() {
   wl_registry_add_listener(registry, &rl, this);
   wl_display_roundtrip(dpy);
   wl_display_roundtrip(dpy);  // outputs / seat caps
-  if (seat) {
-    static const wl_seat_listener sl = {SeatHandlers::caps, SeatHandlers::seat_name};
-    wl_seat_add_listener(seat, &sl, this);
-    wl_display_roundtrip(dpy);
-  }
+  if (seat) wl_display_roundtrip(dpy);
   if (!compositor || !shm || !layer_shell) {
     LOGE("wayland", "compositor lacks required globals (compositor=%d shm=%d wlr-layer-shell=%d)", !!compositor, !!shm, !!layer_shell);
     return false;

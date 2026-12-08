@@ -1,6 +1,6 @@
-build/
-build-*/
-bench/build*/
 *.tar.gz
 .cache/
+bench/build*/
+build-*/
+build/
 compile_commands.json

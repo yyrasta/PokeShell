@@ -37,6 +37,7 @@ class BarManager {
   void add_output(Output& o);
   void remove_output(Output& o);
   void clear();
+  size_t strut_count() const { return struts_.size(); }
   size_t surface_count() const { return bars_.size(); }
   Surface* find(const std::string& id, const std::string& output = "");
   std::vector<Surface*> surfaces();
@@ -51,8 +52,12 @@ class BarManager {
     BarRoot* root = nullptr;
   };
   void make(Output& o, const BarSpec& spec);
+  void make_struts(Output& o);
   Shell& sh_;
   std::vector<std::unique_ptr<Instance>> bars_;
+  // Invisible, click-through layer surfaces that reserve screen space per edge (see make_struts).
+  struct Strut { Output* out; std::unique_ptr<Surface> surf; };
+  std::vector<Strut> struts_;
 };
 
 }  // namespace ps
