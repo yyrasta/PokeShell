@@ -203,6 +203,32 @@ bool parse_state(const std::string& src, Config& c, bool& dnd, std::string& err)
   get<std::string>(t, "layout", c.layout);
   get<std::string>(t, "wallpaper", c.wallpaper);
   get<bool>(t, "dnd", dnd);
+  // GUI-managed keys: remembered in gui_keys so serialize_state() writes back exactly what the app set.
+  auto note = [&](const char* k) { if (t.contains(k)) c.gui_keys.insert(k); };
+  get<std::string>(t, "accent", c.accent); note("accent");
+  if (auto v = t["radius"].value<double>()) { c.radius = float(*v); c.gui_keys.insert("radius"); }
+  if (auto v = t["opacity"].value<double>()) { c.opacity = float(*v); c.gui_keys.insert("opacity"); }
+  get<std::string>(t, "ws_style", c.ws_style); note("ws_style");
+  get<std::string>(t, "icon_theme", c.icon_theme); note("icon_theme");
+  get<std::string>(t, "terminal", c.terminal); note("terminal");
+  get<std::string>(t, "time_format", c.time_format); note("time_format");
+  get<std::string>(t, "date_format", c.date_format); note("date_format");
+  get<bool>(t, "blur", c.blur); note("blur");
+  get<bool>(t, "wallpaper_enabled", c.wallpaper_enabled); note("wallpaper_enabled");
+  get<bool>(t, "sprite_animation", c.sprite_animation); note("sprite_animation");
+  get<int>(t, "toast_timeout_ms", c.toast_timeout_ms); note("toast_timeout_ms");
+  get<int>(t, "osd_timeout_ms", c.osd_timeout_ms); note("osd_timeout_ms");
+  if (t.contains("hidden_modules")) {
+    c.hidden_modules.clear();
+    get_strs(t, "hidden_modules", c.hidden_modules);
+    c.gui_keys.insert("hidden_modules");
+  }
+  c.sprite_period_ms = std::clamp(c.sprite_period_ms, 250, 10000);
+  c.toast_timeout_ms = std::clamp(c.toast_timeout_ms, 1000, 60000);
+  c.osd_timeout_ms = std::clamp(c.osd_timeout_ms, 300, 10000);
+  if (c.radius >= 0) c.radius = std::clamp(c.radius, 0.f, 32.f);
+  if (c.opacity >= 0) c.opacity = std::clamp(c.opacity, 0.3f, 1.f);
+  if (c.ws_style != "pills" && c.ws_style != "pixel") c.ws_style = "pills";
   return true;
 }
 
@@ -212,6 +238,25 @@ std::string serialize_state(const Config& c, bool dnd) {
   t.insert("layout", c.layout);
   t.insert("wallpaper", c.wallpaper);
   t.insert("dnd", dnd);
+  auto has = [&](const char* k) { return c.gui_keys.count(k) > 0; };
+  if (has("accent")) t.insert("accent", c.accent);
+  if (has("radius")) t.insert("radius", double(c.radius));
+  if (has("opacity")) t.insert("opacity", double(c.opacity));
+  if (has("ws_style")) t.insert("ws_style", c.ws_style);
+  if (has("icon_theme")) t.insert("icon_theme", c.icon_theme);
+  if (has("terminal")) t.insert("terminal", c.terminal);
+  if (has("time_format")) t.insert("time_format", c.time_format);
+  if (has("date_format")) t.insert("date_format", c.date_format);
+  if (has("blur")) t.insert("blur", c.blur);
+  if (has("wallpaper_enabled")) t.insert("wallpaper_enabled", c.wallpaper_enabled);
+  if (has("sprite_animation")) t.insert("sprite_animation", c.sprite_animation);
+  if (has("toast_timeout_ms")) t.insert("toast_timeout_ms", c.toast_timeout_ms);
+  if (has("osd_timeout_ms")) t.insert("osd_timeout_ms", c.osd_timeout_ms);
+  if (has("hidden_modules")) {
+    toml::array a;
+    for (auto& m : c.hidden_modules) a.push_back(m);
+    t.insert("hidden_modules", std::move(a));
+  }
   std::ostringstream o;
   o << t;
   return o.str() + "\n";
@@ -230,6 +275,22 @@ Config load_config(const Paths& p) {
 }
 
 Theme builtin_theme() { return Theme{}; }
+
+void apply_theme_overrides(Theme& th, const Config& c) {
+  if (!c.accent.empty()) {
+    Color a;
+    if (a.parse(c.accent)) {
+      th.accent = a;
+      const float lum = 0.2126f * a.r + 0.7152f * a.g + 0.0722f * a.b;
+      th.accent_fg = lum > 0.55f ? Color{0.07f, 0.07f, 0.09f, 1} : Color{0.98f, 0.98f, 1, 1};
+    }
+  }
+  if (c.radius >= 0) {
+    th.radius = c.radius;
+    th.radius_small = std::max(2.f, c.radius * 0.65f);
+  }
+  if (c.opacity >= 0) th.bg.a = c.opacity;
+}
 
 Theme load_theme(const Paths& p, const std::string& name) {
   Theme th;

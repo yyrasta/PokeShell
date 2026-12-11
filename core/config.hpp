@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <set>
 #include <string>
 #include <vector>
 
@@ -67,7 +68,24 @@ struct Config {
   std::string lock_service = "pokeshell";  // PAM service name
   int idle_lock_s = 0;                     // 0 = off
   std::vector<std::string> launcher_extra_dirs;
+  // --- appearance overrides, normally written by the settings app into state.toml -------------------------------
+  std::string accent;                      // "#rrggbb" or "" = use the theme's accent
+  float radius = -1;                       // corner radius in px, <0 = theme default
+  float opacity = -1;                      // bar/panel background opacity 0.3..1, <0 = theme default
+  std::string ws_style = "pills";          // pills | pixel
+  std::string icon_theme;                  // "" = follow the GTK icon theme
+  std::vector<std::string> hidden_modules; // module names removed from every bar
+  // keys the settings app has written; only these are serialized, so hand-written config.toml values survive
+  std::set<std::string> gui_keys;
+  bool module_hidden(const std::string& m) const {
+    for (auto& h : hidden_modules)
+      if (h == m) return true;
+    return false;
+  }
 };
+
+// Applies accent/radius/opacity overrides on top of a loaded theme (keeps contrast: accent_fg is recomputed).
+void apply_theme_overrides(Theme& th, const Config& c);
 
 struct Paths {
   std::string user_cfg;    // ~/.config/pokeshell

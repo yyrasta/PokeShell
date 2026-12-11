@@ -30,8 +30,6 @@ class Apps {
   static std::string strip_field_codes(const std::string& exec);
   static int fuzzy_score(const std::string& query, const std::string& text);  // 0 = no match; higher = better
   // Absolute PNG path for an icon name, or "" (SVG-only icons are reported via svg_path)
-  static std::string icon_png(const std::string& icon, int size);
-  static std::string icon_svg(const std::string& icon);
   void clear() {
     apps_.clear();
     apps_.shrink_to_fit();

@@ -10,6 +10,7 @@
 #include "core/config.hpp"
 #include "ipc/ipc.hpp"
 #include "services/apps.hpp"
+#include "services/icons.hpp"
 #include "services/audio.hpp"
 #include "services/battery.hpp"
 #include "services/hypr.hpp"
@@ -28,12 +29,18 @@ class Osd;
 class Toasts;
 class WallpaperManager;
 
-// Loads app icons (PNG) on demand, scaled once to a small ARGB surface. Missing icons are remembered as nulls.
+// Loads app icons (PNG, and SVG through librsvg when available) on demand, rendered once to a small ARGB surface at
+// 2x the logical size. Missing icons are remembered as nulls.
 class IconCache {
  public:
   ~IconCache() { clear(); }
-  cairo_surface_t* get(const std::string& name);
+  cairo_surface_t* get(const std::string& name, int logical_size);
   void clear();
+  void set_theme(const std::string& n) {
+    theme.set_theme(n);
+    clear();
+  }
+  IconTheme theme;
 
  private:
   std::unordered_map<std::string, cairo_surface_t*> map_;
@@ -75,6 +82,7 @@ class Shell {
   void toggle_panel();
   void close_panel();
   bool set_theme(const std::string& name);
+  void settings_changed(const char* gui_key, bool rebuild = true);
   bool set_layout(const std::string& id);
   bool set_wallpaper(const std::string& path);
   void next_wallpaper();

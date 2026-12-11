@@ -90,16 +90,54 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
       } else win[size_t(it - ids.begin())] = w.windows;
     }
     raw->clear_kids();
+    const bool pills = sh.cfg.ws_style == "pills";
     for (size_t i = 0; i < ids.size(); ++i) {
       int id = ids[i];
       auto b = std::make_unique<Button>(true, 0);
+      bool is_active = id == active, occupied = win[i] > 0;
+      b->on_click = [&sh, id] { sh.hypr.dispatch("workspace " + std::to_string(id)); };
+      if (pills) {
+        // Noctalia-style indicator: the active workspace is a stretched accent pill, occupied ones a tonal disc with
+        // the number, empty ones a small dot. Same click target size for all, so the bar never jitters.
+        struct Pill : Widget {
+          int n = 1;
+          bool active = false, occupied = false, vert = false;
+          Color accent, accent_fg, text, dim;
+          Size measure(Painter&) override {
+            float l = active ? 30.f : 22.f, t = 22.f;
+            return vert ? Size{t, l} : Size{l, t};
+          }
+          void draw_self(Painter& p) override {
+            const float d = 20.f;
+            Rect r = active ? Rect{rect.x + (rect.w - (vert ? d : rect.w - 2)) / 2, rect.y + (rect.h - (vert ? rect.h - 2 : d)) / 2,
+                                   vert ? d : rect.w - 2, vert ? rect.h - 2 : d}
+                            : Rect{rect.x + (rect.w - d) / 2, rect.y + (rect.h - d) / 2, d, d};
+            if (active) p.fill_rrect(r, d / 2, accent);
+            else if (occupied) p.fill_rrect(r, d / 2, text.with_alpha(0.12f));
+            if (active || occupied) p.text_centered(std::to_string(n), TextStyle{11, 700}, r, active ? accent_fg : text);
+            else p.fill_rrect(Rect{rect.x + rect.w / 2 - 3, rect.y + rect.h / 2 - 3, 6, 6}, 3, dim.with_alpha(0.55f));
+          }
+        };
+        auto pill = std::make_unique<Pill>();
+        pill->n = id;
+        pill->active = is_active;
+        pill->occupied = occupied;
+        pill->vert = vertical;
+        pill->accent = th.accent;
+        pill->accent_fg = th.accent_fg;
+        pill->text = th.text;
+        pill->dim = th.text_dim;
+        b->adopt(std::move(pill));
+        b->radius = 11;
+        b->hover_bg = th.text.with_alpha(0.07f);
+        raw->adopt(std::move(b));
+        continue;
+      }
       b->radius = th.radius_small - 1;
       b->hover_bg = th.text.with_alpha(0.10f);
-      bool is_active = id == active, occupied = win[i] > 0;
       b->active = is_active;
       b->active_bg = th.accent;
       b->bg = occupied && !is_active ? th.text.with_alpha(0.08f) : Color{0, 0, 0, 0};
-      b->on_click = [&sh, id] { sh.hypr.dispatch("workspace " + std::to_string(id)); };
       struct Num : Widget {
         int n;
         Color col;
@@ -412,6 +450,7 @@ std::unique_ptr<Widget> mod_dock(ModuleCtx& c) {
 
 std::unique_ptr<Widget> make_module(const std::string& name, ModuleCtx& c) {
   Shell& sh = c.sh;
+  if (sh.cfg.module_hidden(name)) return nullptr;
   if (name == "workspaces") return mod_workspaces(c);
   if (name == "clock") return mod_clock(c);
   if (name == "window_title") return mod_title(c);

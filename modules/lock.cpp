@@ -223,6 +223,7 @@ int lock_main(const Paths& paths) {
   app.paths = paths;
   app.cfg = load_config(paths);
   app.theme = load_theme(paths, app.cfg.theme);
+  apply_theme_overrides(app.theme, app.cfg);
   std::vector<std::string> fonts;
   for (const char* f : {"Inter-Regular.otf", "Inter-Medium.otf", "Inter-SemiBold.otf"})
     if (std::string p = paths.find(std::string("assets/fonts/") + f); !p.empty()) fonts.push_back(p);

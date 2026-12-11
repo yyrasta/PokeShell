@@ -31,6 +31,7 @@ pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 pkg_check_modules(PULSE IMPORTED_TARGET libpulse)
+pkg_check_modules(RSVG IMPORTED_TARGET librsvg-2.0)
 pkg_check_modules(WLP REQUIRED wayland-protocols)
 pkg_get_variable(WLP_DIR wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
@@ -82,12 +83,18 @@ add_library(ps_core STATIC
   ipc/ipc.cpp
   ui/painter.cpp ui/sprites.cpp ui/widget.cpp ui/display.cpp ui/surface.cpp
   services/hypr.cpp services/apps.cpp services/battery.cpp services/audio.cpp services/notifd.cpp
-  services/sysinfo.cpp
+  services/sysinfo.cpp services/icons.cpp
   modules/shell.cpp modules/bar.cpp modules/launcher.cpp modules/panel.cpp modules/overlays.cpp modules/wallpaper.cpp
   modules/lock.cpp)
 target_include_directories(ps_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(ps_core PUBLIC ps_protocols PkgConfig::XKB PkgConfig::PANGOCAIRO PkgConfig::FONTCONFIG
                       PkgConfig::SYSTEMD ${TOML_TARGET})
+if(RSVG_FOUND)
+  target_compile_definitions(ps_core PUBLIC PS_HAVE_RSVG=1)
+  target_link_libraries(ps_core PUBLIC PkgConfig::RSVG)
+else()
+  message(WARNING "librsvg not found: SVG app icons disabled (install librsvg2-devel)")
+endif()
 if(PULSE_FOUND)
   target_compile_definitions(ps_core PUBLIC PS_HAVE_PULSE=1)
   target_link_libraries(ps_core PUBLIC PkgConfig::PULSE)

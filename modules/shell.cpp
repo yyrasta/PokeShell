@@ -18,32 +18,75 @@
 #include "modules/overlays.hpp"
 #include "modules/panel.hpp"
 #include "modules/wallpaper.hpp"
+#ifdef PS_HAVE_RSVG
+#include <librsvg/rsvg.h>
+#endif
 
 namespace ps {
 
 // ---- icons --------------------------------------------------------------------------------------------------------
-cairo_surface_t* IconCache::get(const std::string& name) {
-  auto it = map_.find(name);
+static cairo_surface_t* render_svg(const std::string& path, int px) {
+#ifdef PS_HAVE_RSVG
+  GError* err = nullptr;
+  RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), &err);
+  if (!h) {
+    if (err) g_error_free(err);
+    return nullptr;
+  }
+  cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+  cairo_t* cr = cairo_create(out);
+  double iw = 0, ih = 0;
+  rsvg_handle_get_intrinsic_size_in_pixels(h, &iw, &ih);
+  if (iw <= 0 || ih <= 0) iw = ih = px;
+  double k = std::min(px / iw, px / ih);  // keep the aspect ratio, centre inside the square
+  RsvgRectangle vp = {(px - iw * k) / 2, (px - ih * k) / 2, iw * k, ih * k};
+  if (!rsvg_handle_render_document(h, cr, &vp, &err)) {
+    if (err) g_error_free(err);
+    cairo_destroy(cr);
+    cairo_surface_destroy(out);
+    g_object_unref(h);
+    return nullptr;
+  }
+  cairo_destroy(cr);
+  g_object_unref(h);
+  return out;
+#else
+  (void)path;
+  (void)px;
+  return nullptr;
+#endif
+}
+
+cairo_surface_t* IconCache::get(const std::string& name, int logical) {
+  const int px = std::clamp(logical * 2, 32, 128);
+  const std::string key = name + "@" + std::to_string(px);
+  auto it = map_.find(key);
   if (it != map_.end()) return it->second;
   cairo_surface_t* out = nullptr;
-  std::string path = Apps::icon_png(name, 48);
+  std::string path = theme.find(name, logical);
   if (!path.empty()) {
-    cairo_surface_t* s = cairo_image_surface_create_from_png(path.c_str());
-    if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
-      int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s);
-      if (w > 72 || h > 72) {  // bound memory: icons are drawn at <= ~54 device px
-        out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64);
-        cairo_t* cr = cairo_create(out);
-        cairo_scale(cr, 64.0 / w, 64.0 / h);
-        cairo_set_source_surface(cr, s, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-        cairo_paint(cr);
-        cairo_destroy(cr);
-        cairo_surface_destroy(s);
-      } else out = s;
-    } else cairo_surface_destroy(s);
+    if (path.size() > 4 && path.compare(path.size() - 4, 4, ".svg") == 0) {
+      out = render_svg(path, px);
+    } else {
+      cairo_surface_t* s = cairo_image_surface_create_from_png(path.c_str());
+      if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
+        int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s);
+        if (w > px * 1.25 || h > px * 1.25) {  // bound memory and keep the aspect ratio
+          double k = std::min(double(px) / w, double(px) / h);
+          out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+          cairo_t* cr = cairo_create(out);
+          cairo_translate(cr, (px - w * k) / 2, (px - h * k) / 2);
+          cairo_scale(cr, k, k);
+          cairo_set_source_surface(cr, s, 0, 0);
+          cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+          cairo_paint(cr);
+          cairo_destroy(cr);
+          cairo_surface_destroy(s);
+        } else out = s;
+      } else cairo_surface_destroy(s);
+    }
   }
-  map_[name] = out;
+  map_[key] = out;
   return out;
 }
 void IconCache::clear() {
@@ -53,12 +96,15 @@ void IconCache::clear() {
 }
 
 void AppIconW::draw_self(Painter& p) {
-  cairo_surface_t* s = icon_.empty() ? nullptr : sh_.icons.get(icon_);
+  cairo_surface_t* s = icon_.empty() ? nullptr : sh_.icons.get(icon_, int(size_));
   Rect r{rect.x + (rect.w - size_) / 2, rect.y + (rect.h - size_) / 2, size_, size_};
   if (s) {
     cairo_save(p.cr);
     cairo_translate(p.cr, r.x, r.y);
-    cairo_scale(p.cr, size_ / cairo_image_surface_get_width(s), size_ / cairo_image_surface_get_height(s));
+    const double iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+    const double k = std::min(size_ / iw, size_ / ih);
+    cairo_translate(p.cr, (size_ - iw * k) / 2, (size_ - ih * k) / 2);
+    cairo_scale(p.cr, k, k);
     cairo_set_source_surface(p.cr, s, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(p.cr), CAIRO_FILTER_GOOD);
     cairo_paint(p.cr);
@@ -113,6 +159,8 @@ bool Shell::init() {
     if (read_file(paths.state_file, txt)) parse_state(txt, tmp, dnd, err);
   }
   theme = load_theme(paths, cfg.theme);
+  apply_theme_overrides(theme, cfg);
+  icons.set_theme(cfg.icon_theme);
   layout = load_layout(paths, cfg.layout);
   text_init(theme.font_ui, font_files(paths));
   sprites.load(paths, theme.sprite_pack);
@@ -181,6 +229,8 @@ void Shell::reload() {
   Config old = cfg;
   cfg = load_config(paths);
   theme = load_theme(paths, cfg.theme);
+  apply_theme_overrides(theme, cfg);
+  icons.set_theme(cfg.icon_theme);
   layout = load_layout(paths, cfg.layout);
   text_set_family(theme.font_ui);
   sprites.load(paths, theme.sprite_pack);
@@ -209,12 +259,22 @@ bool Shell::set_theme(const std::string& name) {
   if (paths.find("themes/" + name + ".toml").empty()) return false;
   cfg.theme = name;
   theme = load_theme(paths, name);
+  apply_theme_overrides(theme, cfg);
   text_set_family(theme.font_ui);
   sprites.load(paths, theme.sprite_pack);
   cfg.wallpaper.clear();  // a theme brings its own wallpaper
   save_state();
   loop.defer([this] { rebuild_ui(); });
   return true;
+}
+// Called by the settings app after it changed cfg: persist, re-theme, rebuild. `gui_key` marks the value as GUI-managed.
+void Shell::settings_changed(const char* gui_key, bool rebuild) {
+  if (gui_key) cfg.gui_keys.insert(gui_key);
+  theme = load_theme(paths, cfg.theme);
+  apply_theme_overrides(theme, cfg);
+  icons.set_theme(cfg.icon_theme);
+  save_state();
+  if (rebuild) loop.defer([this] { rebuild_ui(); });
 }
 bool Shell::set_layout(const std::string& id) {
   if (paths.find("layouts/" + id + ".toml").empty()) return false;

@@ -12,10 +12,6 @@
 
 namespace ps {
 
-static bool is_file(const std::string& p) {
-  struct stat st;
-  return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-}
 
 std::string Apps::strip_field_codes(const std::string& exec) {
   std::string o;
@@ -206,35 +202,5 @@ bool Apps::launch(const AppEntry& a, const std::string& terminal) {
   return spawn_shell("exec " + cmd);
 }
 
-std::string Apps::icon_png(const std::string& icon, int size) {
-  if (icon.empty()) return "";
-  if (icon[0] == '/') return is_file(icon) && icon.size() > 4 && icon.substr(icon.size() - 4) == ".png" ? icon : "";
-  static const char* themes[] = {"hicolor", "Adwaita", "Papirus", "breeze", "gnome"};
-  static const int sizes[] = {64, 48, 96, 128, 256, 32, 72, 24, 22, 16};
-  std::string home = env_or("HOME", "");
-  std::vector<std::string> roots = {home + "/.local/share/icons", "/usr/share/icons"};
-  (void)size;
-  for (auto& r : roots)
-    for (auto* th : themes)
-      for (int s : sizes) {
-        std::string p = r + "/" + th + "/" + std::to_string(s) + "x" + std::to_string(s) + "/apps/" + icon + ".png";
-        if (is_file(p)) return p;
-      }
-  std::string px = "/usr/share/pixmaps/" + icon + ".png";
-  return is_file(px) ? px : "";
-}
-std::string Apps::icon_svg(const std::string& icon) {
-  if (icon.empty()) return "";
-  if (icon[0] == '/') return icon.size() > 4 && icon.substr(icon.size() - 4) == ".svg" && is_file(icon) ? icon : "";
-  static const char* themes[] = {"hicolor", "Adwaita", "Papirus", "breeze"};
-  std::string home = env_or("HOME", "");
-  for (auto& r : {home + "/.local/share/icons", std::string("/usr/share/icons")})
-    for (auto* th : themes) {
-      std::string p = r + "/" + th + "/scalable/apps/" + icon + ".svg";
-      if (is_file(p)) return p;
-    }
-  std::string px = "/usr/share/pixmaps/" + icon + ".svg";
-  return is_file(px) ? px : "";
-}
 
 }  // namespace ps
