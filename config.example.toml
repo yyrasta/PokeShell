@@ -17,3 +17,18 @@ sprite_period_ms = 1200
 [notifications]
 toast_timeout_ms = 6000
 osd_timeout_ms = 1400
+
+# Appearance overrides. Everything here can also be changed live in the Settings app (SUPER+I);
+# values saved by the Settings app live in ~/.local/state/pokeshell/state.toml and win over this file.
+[ui]
+# accent = "#b4befe"            # any #rrggbb; empty = theme default
+# radius = 16                   # corner radius in px; omit = theme default
+# opacity = 0.85                # bar/panel opacity 0.3..1
+# workspace_style = "roman"     # roman | pills | pixel
+# icon_theme = ""               # empty = follow GTK; e.g. "Papirus-Dark"
+# font_scale = 1.0              # 0.8 .. 1.4
+# bar_scale = 1.0               # 0.8 .. 1.6
+# panel_scale = 1.0             # 0.8 .. 1.4
+# anim_speed = 1.0              # 0 = no animations
+# shadows = true
+# hidden_modules = []           # e.g. ["battery", "sprite"]

@@ -62,6 +62,11 @@ install_deps() {
       $SUDO dnf install -y cmake gcc-c++ ninja-build pkgconf-pkg-config git \
         wayland-devel wayland-protocols-devel libxkbcommon-devel pango-devel cairo-devel \
         fontconfig-devel systemd-devel pulseaudio-libs-devel pam-devel tomlplusplus-devel stb_image-devel librsvg2-devel ;;
+    *suse*)
+      say "openSUSE-family: installing build dependencies with zypper"
+      $SUDO zypper --non-interactive install cmake gcc-c++ ninja pkgconf-pkg-config git \
+        wayland-devel wayland-protocols-devel libxkbcommon-devel pango-devel cairo-devel \
+        fontconfig-devel systemd-devel libpulse-devel pam-devel tomlplusplus-devel stb-devel librsvg-devel ;;
     *arch*)
       say "Arch-family: installing build dependencies with pacman"
       $SUDO pacman -S --needed --noconfirm base-devel cmake ninja git wayland wayland-protocols \

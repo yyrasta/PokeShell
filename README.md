@@ -2,60 +2,60 @@
 
 # PokeShell
 
-**A lightweight, native desktop shell for Hyprland, with a creature-collector soul.**
+**A fast, native desktop shell for Hyprland. Midnight-glass look, Catppuccin Mocha by default, creature-collector soul.**
 
-Bar · Launcher · Notifications · Control Center · OSD · Lock Screen · Wallpapers · Themes · 4 Layouts
+Bar · Launcher · Control Center · Notifications · OSD · Lock Screen · Wallpapers · Settings app
 
-C++20 · Cairo + Pango · Wayland (layer-shell) · single binary · no Electron, no web view, no Python/JS at runtime
+C++20 · Cairo + Pango · Wayland layer-shell · one small binary · no Electron, no web view, no Python/JS at runtime
 
-<img src="docs/screenshots/layout-island.png" width="780" alt="Floating Island layout">
+<img src="docs/screenshots/layout-island.png" width="820" alt="PokeShell Floating Island layout on the midnight wallpaper">
 
 </div>
 
 ---
 
-## Why
+## Contents
 
-Most shells for Hyprland are a web runtime or a heavy toolkit wearing a bar costume.
-PokeShell is one small native binary with its own retained widget tree, drawn with Cairo/Pango onto `wl_shm`.
-It sleeps in `epoll_wait(-1)` when nothing is happening. Timers exist only while something animates.
+1. [What is this](#what-is-this)
+2. [Screenshots](#screenshots)
+3. [Quick start (any distro)](#quick-start-any-distro)
+4. [Install per distro: Fedora, openSUSE, Arch, Debian/Ubuntu, Nix](#install-per-distro)
+5. [Run it: safe test, or as your daily shell](#run-it)
+6. [Using PokeShell](#using-pokeshell) (keys, settings app, launcher, control center)
+7. [Customising](#customising) (themes, layouts, config keys, CLI)
+8. [Troubleshooting](#troubleshooting)
+9. [Performance and honest status](#performance-and-honest-status)
+10. [Architecture and development](#architecture-short) · [Uninstall](#uninstall) · [Legal](#legal)
 
-| Target | Measured* | Goal |
-|---|---|---|
-| Cold start to ready | **30 ms** | < 300 ms |
-| Idle wakeups | **0 / 30 s** | ~0 |
-| Idle CPU | **~0 %** | ~0 % |
-| Memory (PSS / RSS) | **15.9 MB / 25 MB** | < 60 MB |
-| Stripped binary | **0.9 MB** | < 15 MB |
+## What is this
 
-\*Headless sway, software rendering, 1366×768, one output, no audio server. Real Hyprland on real hardware is **not yet measured**. Treat these as a baseline, not a promise.
+Most Hyprland shells are a web runtime or a heavy toolkit wearing a bar costume. PokeShell is **one native binary** with its own widget tree, drawn with Cairo/Pango. It sleeps in `epoll_wait(-1)` when nothing happens, and animation timers exist only while something is animating.
 
-## Features
+| You get | Details |
+|---|---|
+| **Top bar** | Roman-numeral workspace pills (I, II, IV…), centred clock, window title, network, volume, battery, notification bell, control button, companion creature. 4 layouts: **Floating Island**, **Classic Dock**, **Sidebar**, **Minimal**. |
+| **Launcher** | Glass card: category sidebar, icon grid, **Favorites** and **Recent**, fuzzy search, `>cmd` to run commands. Fully keyboard-driven. Real icons from your icon theme, including SVG. |
+| **Control Center** | **Wi-Fi** and **Bluetooth** cards, battery, volume and brightness sliders, Do Not Disturb, power profile, notification history, lock/suspend/logout/reboot/power-off. |
+| **Settings app** | Change theme, accent colour, icon theme, corner radius, transparency, blur, shadows, animation speed, bar layout and size, workspace style, clock format, which bar modules show, text and panel size. Live, no restart, no file editing. |
+| **Notifications + OSD** | Built-in `org.freedesktop.Notifications` daemon (actions, urgency, DND). Volume/brightness popups. |
+| **Lock screen** | `ext-session-lock-v1` + PAM, in a separate short-lived process: if the shell crashes your session stays locked. |
+| **Themes** | 10 included: *Catppuccin Mocha* (default), *Catppuccin Latte*, *Nord*, *Tokyo Night*, *Rosé Pine*, *Gruvbox*, *Dracula*, *Ember Night*, *Tidepool*, *Meadow Day*. Two original wallpapers (midnight lake with torii, sakura dawn). |
 
-- **Bar**: Roman-numeral workspace pills, clock, window title, network, volume, battery, notification bell, control-center button and a little companion creature. Four presets: **Floating Island**, **Classic Dock**, **Sidebar**, **Minimal**. Switch live.
-- **Launcher**: glass card with category sidebar, icon grid, favorites (`dock_pinned`) and recents, fuzzy search, `>` to run a command. Arrow keys, Tab (category), Enter, Esc. Real icons: freedesktop icon themes incl. SVG (librsvg).
-- **Notification daemon**: implements `org.freedesktop.Notifications` natively (actions, urgency, Do Not Disturb, history in the control center).
-- **Control Center**: Wi-Fi and Bluetooth (BlueZ) cards, battery, volume/brightness sliders, DND and power-mode toggles, notification list, power row.
-- **Settings app** (`SUPER+I` / `pokeshell ctl settings toggle`): theme, accent colour, icon theme, corner radius, transparency, blur, shadows, animation speed, bar layout/size, workspace style, clock/date format, per-module visibility, panel and text size, terminal, timeouts. Applies live and persists to `state.toml`; no config editing, no C++.
-- **OSD**: volume and brightness popups.
-- **Lock screen**: `ext-session-lock-v1` + PAM. A separate short-lived process, so a shell crash never unlocks your session.
-- **Wallpapers + themes**: data-driven TOML themes (design tokens) and layouts. Nine themes included: *Catppuccin Mocha* (default, with an original midnight-Japan wallpaper), *Catppuccin Latte*, *Nord*, *Tokyo Night*, *Rosé Pine*, *Gruvbox*, *Dracula*, *Ember Night*, *Tidepool*, *Meadow Day*.
-- **Sprite packs**: pluggable pixel-art packs for the companion creature. All art is original.
-- **Graceful failure**: no PulseAudio? No battery? Another notification daemon running? That module just turns itself off and logs why.
+All art is original. No Nintendo/Pokémon assets.
+
+## Screenshots
 
 <div align="center">
-<img src="docs/screenshots/layout-dock.png" width="380"> <img src="docs/screenshots/layout-sidebar.png" width="380">
-<img src="docs/screenshots/panel.png" width="380"> <img src="docs/screenshots/launcher.png" width="380">
-<img src="docs/screenshots/lock.png" width="380"> <img src="docs/screenshots/layout-minimal.png" width="380">
+<img src="docs/screenshots/launcher.png" width="400"> <img src="docs/screenshots/panel.png" width="400">
+<img src="docs/screenshots/settings.png" width="400"> <img src="docs/screenshots/layout-dock.png" width="400">
+<img src="docs/screenshots/layout-sidebar.png" width="400"> <img src="docs/screenshots/layout-minimal.png" width="400">
 </div>
 
-## Requirements
+<sub>Rendered in a headless test compositor, so Wi-Fi/Bluetooth/battery cards show "unavailable" there. On a real laptop they show live state.</sub>
 
-- Hyprland (any version with `wlr-layer-shell`; the bundled test config targets **0.55+ Lua config**)
-- A compositor that supports `ext-session-lock-v1` for the lock screen
-- Optional: PulseAudio/PipeWire-pulse (volume), NetworkManager, power-profiles-daemon, logind (brightness)
+## Quick start (any distro)
 
-## Install
+You need **Hyprland**, **git**, and a normal user account with `sudo`. Then:
 
 ```bash
 git clone https://github.com/yyrasta/PokeShell.git
@@ -63,43 +63,130 @@ cd PokeShell
 ./install.sh
 ```
 
-The script detects Fedora / Arch / Debian-family, installs build dependencies, builds, runs the unit tests,
-installs to `/usr/local` (uses `sudo` only for that), and drops a **separate** Hyprland config at
-`~/.config/hypr/hyprland-pokeshell.lua`. It never edits your existing Hyprland or Noctalia files.
+`install.sh` detects Fedora, openSUSE, Arch and Debian/Ubuntu families, installs the build dependencies, builds, installs to `/usr/local`, and drops a **separate** Hyprland config at `~/.config/hypr/hyprland-pokeshell.lua`. It never edits your existing Hyprland files.
 
-Unit tests need `doctest` (optional; the build skips them if it is missing).
-Options: `--prefix DIR`, `--no-deps`, `--no-config`, `--debug`, `--uninstall`.
-
-<details><summary>Manual build</summary>
-
-```bash
-# Fedora
-sudo dnf install cmake gcc-c++ ninja-build pkgconf-pkg-config wayland-devel wayland-protocols-devel \
-  libxkbcommon-devel pango-devel cairo-devel fontconfig-devel systemd-devel pulseaudio-libs-devel \
-  pam-devel tomlplusplus-devel stb_image-devel
-cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build
-sudo cmake --install build
-```
-Arch / Fedora / Nix packaging files live in `packaging/`.
-</details>
-
-## Try it without touching Noctalia
-
-You already run Noctalia? Good. Don't replace it. Start PokeShell with its **own** Hyprland config:
+Then start it (see [Run it](#run-it)):
 
 ```bash
 Hyprland -c ~/.config/hypr/hyprland-pokeshell.lua
 ```
 
-- **From a TTY** (Ctrl+Alt+F3, log in, run the line above): a clean PokeShell-only session. Noctalia is not started because it is not in this config.
-- **Inside your current session** (niri etc.): Hyprland opens as a nested window. Handy for a first look. Noctalia still owns notifications in that case, so PokeShell logs a warning and runs without its notification daemon.
+Installer options: `--prefix DIR` · `--no-deps` (you installed dependencies yourself) · `--no-config` · `--debug` · `--uninstall`.
 
-Your normal login keeps working exactly as before.
+> **Which Hyprland version?** The bundled test config is the new **Lua** format (Hyprland 0.55+). On an older Hyprland that still reads `hyprland.conf`, use [`packaging/hyprland/hyprland-legacy-snippet.conf`](packaging/hyprland/hyprland-legacy-snippet.conf) instead. PokeShell itself works with both: it only needs layer-shell and the Hyprland IPC socket.
 
-To use PokeShell as your daily shell later: copy the `exec`, layer-rule and keybind parts of
-`packaging/hyprland/hyprland-pokeshell.lua` into your own config and remove the Noctalia lines.
+## Install per distro
 
-## Keybinds (test config)
+Pick your distro. Each block installs **build dependencies**, then builds. If you used `./install.sh` you can skip these, it does the same thing. Use the manual route if you want to see every step, or if the script does not know your distro.
+
+### Fedora
+
+```bash
+sudo dnf install hyprland git cmake gcc-c++ ninja-build pkgconf-pkg-config \
+  wayland-devel wayland-protocols-devel libxkbcommon-devel pango-devel cairo-devel \
+  fontconfig-devel systemd-devel pulseaudio-libs-devel pam-devel \
+  tomlplusplus-devel stb_image-devel librsvg2-devel
+```
+
+Tested on **Fedora 44** with the author's own setup. An RPM spec is in `packaging/fedora/`.
+
+### openSUSE (Tumbleweed / Slowroll)
+
+```bash
+sudo zypper install hyprland git cmake gcc-c++ ninja pkgconf-pkg-config \
+  wayland-devel wayland-protocols-devel libxkbcommon-devel pango-devel cairo-devel \
+  fontconfig-devel systemd-devel libpulse-devel pam-devel \
+  tomlplusplus-devel stb-devel librsvg-devel
+```
+
+Package names follow openSUSE conventions, but the author has **not** run this on openSUSE yet. If a package name is off, `zypper search <name>` and open an issue so it gets fixed.
+
+### Arch / Manjaro / EndeavourOS
+
+```bash
+sudo pacman -S --needed hyprland base-devel git cmake ninja wayland wayland-protocols \
+  libxkbcommon pango cairo fontconfig systemd-libs libpulse pam tomlplusplus stb librsvg
+```
+
+A `PKGBUILD` is in `packaging/arch/` (`cd packaging/arch && makepkg -si`). Not yet tested by the author on Arch.
+
+### Debian / Ubuntu
+
+```bash
+sudo apt install build-essential git cmake ninja-build pkg-config libwayland-dev \
+  wayland-protocols libxkbcommon-dev libpango1.0-dev libcairo2-dev libfontconfig-dev \
+  libsystemd-dev libpulse-dev libpam0g-dev libtomlplusplus-dev libstb-dev librsvg2-dev
+```
+
+Hyprland is not in Debian/Ubuntu stable repos. Install it from your preferred source first. Not yet tested by the author on Debian/Ubuntu.
+
+### Nix
+
+`nix build ./packaging/nix` (flake included, untested by the author).
+
+### Build manually (any distro)
+
+After installing the dependencies above:
+
+```bash
+git clone https://github.com/yyrasta/PokeShell.git && cd PokeShell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+sudo cmake --install build          # installs /usr/local/bin/pokeshell, data, PAM file
+mkdir -p ~/.config/hypr
+cp packaging/hyprland/hyprland-pokeshell.lua ~/.config/hypr/
+```
+
+Unit tests need `doctest` (optional: if the header is missing, tests are skipped and the shell still builds). Run them with `ctest --test-dir build`.
+
+### Optional runtime pieces
+
+PokeShell turns a module off (and logs why) instead of crashing when something is missing. Install what you want to use:
+
+| For | Install (package names vary slightly) |
+|---|---|
+| Volume widget and OSD | PipeWire with `pipewire-pulse`, or PulseAudio |
+| Wi-Fi card | NetworkManager |
+| Bluetooth card | `bluez` with `bluetooth.service` running |
+| Power mode toggle | `power-profiles-daemon` |
+| Brightness | a backlight device and `systemd-logind` (standard) |
+| Nicer app icons | an icon theme such as Papirus or Adwaita (PokeShell reads your GTK setting, or pick one in Settings) |
+| Lock screen | nothing extra, `/etc/pam.d/pokeshell` is installed for you |
+
+## Run it
+
+### A) Safe test: does not touch your current setup
+
+Use PokeShell's own Hyprland config. Your normal desktop keeps working exactly as before.
+
+```bash
+Hyprland -c ~/.config/hypr/hyprland-pokeshell.lua
+```
+
+- **From a TTY** (Ctrl+Alt+F3, log in, run it): a clean PokeShell-only session.
+- **Inside another Wayland session**: Hyprland opens as a nested window. Good for a first look. If another notification daemon already owns the bus name (Noctalia, mako, dunst, GNOME/KDE), PokeShell logs a warning and runs without its own daemon.
+
+### B) Use it as your daily shell
+
+Do **one** of these in your own `hyprland.lua`:
+
+1. Copy the `exec_once`/autostart line, the layer rules and the keybinds from `packaging/hyprland/hyprland-pokeshell.lua` into your config, **and remove any other bar/notification daemon** (waybar, mako, dunst, Noctalia, etc.). Two daemons fighting for the same job is the number one cause of "it doesn't work".
+2. Or start from the bundled file and edit it.
+
+Minimum you need in your config (names may differ slightly by Hyprland version, the bundled file is the reference):
+
+```lua
+hl.exec_cmd("pokeshell")                         -- start the shell
+hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("pokeshell ctl launcher toggle"))
+hl.bind("SUPER + N",     hl.dsp.exec_cmd("pokeshell ctl panel toggle"))
+hl.bind("SUPER + I",     hl.dsp.exec_cmd("pokeshell ctl settings toggle"))
+```
+
+Also set `allow_session_lock_restore = true` in the `misc` section (already in the bundled file). It lets you recover if the lock process ever dies.
+
+## Using PokeShell
+
+### Default keys (bundled config)
 
 | Keys | Action |
 |---|---|
@@ -109,52 +196,104 @@ To use PokeShell as your daily shell later: copy the `exec`, layer-rule and keyb
 | `SUPER + SHIFT + L` | Lock screen |
 | `SUPER + D` | Do Not Disturb |
 | `SUPER + SHIFT + W` | Next wallpaper |
-| `SUPER + SHIFT/CTRL/ALT + T` | Theme: Catppuccin Mocha / Tokyo Night / Catppuccin Latte |
+| `SUPER + SHIFT / CTRL / ALT + T` | Theme: Catppuccin Mocha / Tokyo Night / Catppuccin Latte |
 | `SUPER + ALT + 1…4` | Layout: Island / Dock / Sidebar / Minimal |
-| `SUPER + ALT + R` | Reload PokeShell config |
-| `SUPER + RETURN / E / B` | Terminal / files / browser (edit at top of the file) |
-| Volume / brightness keys | Handled by PokeShell with an OSD |
+| `SUPER + ALT + R` | Reload PokeShell |
+| `SUPER + RETURN / E / B` | Terminal / files / browser (edit the variables at the top of the file) |
+| Volume / brightness keys | Handled by PokeShell, with an OSD |
 
-## Control CLI
+### Launcher
 
-`pokeshell ctl <group> <action> [key=value ...]`: everything the UI does is scriptable.
+| Key | Does |
+|---|---|
+| type | search all apps |
+| `←` `→` `↑` `↓` | move through the icon grid |
+| `Enter` | launch the highlighted app |
+| `Tab` / `Shift+Tab` | next / previous category (Home, All, Internet, Development, Office, Media, Games, System) |
+| `>` then a command | run a shell command, e.g. `>firefox --private-window` |
+| `Esc` or click outside | close |
+
+*Home* shows your **Favorites** (set with `dock_pinned` in `config.toml`) and your most-used **Recent** apps.
+
+### Settings app
+
+Open with `SUPER + I`, or the sliders button in the Control Center. Pages: **Appearance** (theme, accent, icon theme) · **Surfaces** (radius, transparency, blur, shadows, animation speed) · **Bar** (layout, workspace style, bar size, clock and date) · **Modules** (show/hide each bar item) · **Sizing** (panel and text size) · **Behavior** (terminal, notification time, wallpaper) · **System** (lock, reload, reset appearance).
+
+Everything applies instantly and is saved to `~/.local/state/pokeshell/state.toml`. To undo a choice, use **System → Reset appearance**, or delete the line from that file.
+
+## Customising
+
+### Config file
+
+`~/.config/pokeshell/config.toml` (copy [`config.example.toml`](config.example.toml)). Values changed in the Settings app live in `state.toml` and **win over** `config.toml`.
+
+Handy keys: `theme`, `layout`, `terminal`, `dock_pinned` (favorite apps), `[ui] accent / radius / opacity / icon_theme / workspace_style / font_scale / bar_scale / panel_scale / anim_speed / shadows / hidden_modules`.
+
+### Themes, layouts, sprites
+
+Plain TOML files. Drop yours into `~/.config/pokeshell/themes/` or `~/.config/pokeshell/layouts/` and they appear in the Settings app. Start by copying `themes/catppuccin-mocha.toml`: colours, radii, font and wallpaper path are all there. Sprite packs go in `~/.local/share/pokeshell/assets/sprites/`.
+
+Search order: user config → user data → `$POKESHELL_DATA` → `/usr/local/share/pokeshell` → `/usr/share/pokeshell`.
+
+### Control CLI
+
+Everything the UI does is scriptable: `pokeshell ctl <group> <action> [key=value ...]`
 
 ```bash
 pokeshell ctl launcher toggle
+pokeshell ctl settings open page=2        # 0 Appearance … 6 System
 pokeshell ctl layout set name=dock
-pokeshell ctl theme set name=tidepool
+pokeshell ctl theme set name=nord
 pokeshell ctl wallpaper next
 pokeshell ctl volume up
 pokeshell ctl notify app=Test summary="Hello" body="from the CLI"
-pokeshell ctl status        # memory, wakeups, timers, outputs
-pokeshell ctl commands      # full list
+pokeshell ctl status                      # memory, wakeups, timers, outputs
+pokeshell ctl commands                    # everything else
 ```
-
-## Configuration
-
-User config lives in `~/.config/pokeshell/config.toml` (see [`config.example.toml`](config.example.toml)).
-Themes, layouts and sprite packs are plain data: drop your own into `~/.config/pokeshell/{themes,layouts}` or
-`~/.local/share/pokeshell/assets/sprites`. Everything the settings app changes (theme, accent, radius, opacity, layout, sizes, hidden modules, …) persists in `~/.local/state/pokeshell/state.toml` and wins over `config.toml`; delete a line there to fall back.
-
-Search order: user config → user data → `$POKESHELL_DATA` → `/usr/local/share/pokeshell` → `/usr/share/pokeshell`.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| No notifications | Another daemon (Noctalia, mako, dunst) owns the bus name. Run only one. |
-| Lock screen: wrong password always | Check `/etc/pam.d/pokeshell` exists (installer creates it). |
-| Stuck on a red screen after a lock crash | Set `allow_session_lock_restore = true` in Hyprland `misc` (already in the test config), then run `pokeshell lock` again. |
-| No volume widget | No PulseAudio/pipewire-pulse socket; the module disables itself. |
-| Text looks wrong | Inter is bundled. Other fonts come from fontconfig; check `fc-match`. |
-| Something broke | `pokeshell ctl status` and the terminal output, then open an issue. |
+| Build fails: `Package 'xyz' not found` | A dev package is missing. Install the matching line from [Install per distro](#install-per-distro), then `rm -rf build` and retry. |
+| Build fails on `doctest` | Not needed. Update to the latest `git pull`; tests are optional now. |
+| Icons are letters, not pictures | No icon theme found. Install Papirus or Adwaita, or choose one in **Settings → Appearance**. Needs `librsvg` for SVG icons. |
+| Keyboard or mouse do nothing inside PokeShell windows | Update to the latest version (seat-binding bug fixed). If still broken, run `pokeshell` from a terminal and send the log. |
+| Windows tile *under* the bar | Update to the latest version (the bar now reserves space on every layout). |
+| No notifications | Another daemon (Noctalia, mako, dunst, swaync) owns the bus name. Run only one. |
+| Lock screen rejects the right password | Check `/etc/pam.d/pokeshell` exists (the installer creates it). |
+| Red screen after a lock crash | Set `allow_session_lock_restore = true` in Hyprland's `misc`, then run `pokeshell lock` again. |
+| Wi-Fi or Bluetooth card says "unavailable" | NetworkManager / `bluetooth.service` is not running. Start it, then reopen the panel. |
+| No volume widget | No PulseAudio / `pipewire-pulse` socket found. The module disables itself. |
+| Wrong fonts | Inter is bundled; fallbacks come from fontconfig (`fc-match`). |
+| Anything else | Run `pokeshell ctl status`, copy the terminal output, open an issue. |
 
-## Status: honest version
+## Performance and honest status
 
-Verified in a headless sway session with a fake Hyprland IPC: 21 unit tests, integration checks (launcher keyboard navigation, settings persistence, toasts, DND, lock/unlock), ASan/UBSan clean, visual checks of the bar layouts, launcher, control center and settings. Measured idle (bar only): 0 wakeups / 30 s, ~29 MB PSS, ~33 ms to ready, 1.1 MB stripped binary. Toasts and OSD are restyled with the new tokens but do not fade yet.
+Measured in a headless sway session (software rendering, 1366×768, one output), bar only:
 
-**Not yet verified on real hardware**: real Hyprland + GPU, multi-monitor, audio, battery, brightness, NetworkManager, power profiles, real-user PAM, Devanagari/emoji text.
-**Not implemented yet**: idle auto-lock (use hypridle + `pokeshell lock`), system tray, MPRIS, non-Hyprland workspace backends.
+| Metric | Result | Goal |
+|---|---|---|
+| Cold start to ready | **33 ms** | < 300 ms |
+| Idle wakeups | **0 per 30 s** | ~0 |
+| Idle CPU | **~0 %** | ~0 % |
+| Memory (PSS) | **~29 MB** (launcher open: ~39 MB) | < 60 MB |
+| Stripped binary | **1.1 MB** | < 15 MB |
+
+Checks that pass: 21 unit tests, integration run (launcher keyboard navigation, settings persistence, toasts, DND, lock/unlock, wrong password), ASan/UBSan clean (apart from third-party fontconfig leaks).
+
+**Not verified yet:** real Hyprland on a real GPU, multi-monitor, real Wi-Fi/Bluetooth/battery/brightness/audio hardware, real-user PAM, Devanagari and emoji text. Numbers above are a baseline, not a promise.
+**Known gaps:** toasts and OSD do not fade yet · no idle auto-lock (use `hypridle` with `pokeshell lock`) · no system tray · no MPRIS media widget · only Hyprland workspaces are supported.
+
+Found something broken on your machine? That is exactly the feedback this project needs: open an issue with your distro, Hyprland version and the terminal output.
+
+## Uninstall
+
+```bash
+./install.sh --uninstall
+```
+
+Removes the binary, data files, PAM file and the test config. Your own `~/.config/pokeshell` and other Hyprland files are left alone.
 
 ## Architecture (short)
 
