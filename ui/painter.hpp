@@ -14,7 +14,8 @@ namespace ps {
 enum class Icon {
   None, Search, WifiOn, WifiOff, Ethernet, VolumeHigh, VolumeLow, VolumeMute, Battery, BatteryCharging, Brightness,
   Bell, BellOff, Power, Lock, Moon, Settings, Grid, Close, Check, Palette, Layout, Image, Play, Pause, Next, Prev,
-  Restart, Logout, Suspend, Chevron
+  Restart, Logout, Suspend, Chevron,
+  Star, Clock, Globe, Code, Doc, Gamepad, Bluetooth, BluetoothOff, Folder, Sliders, Home
 };
 
 struct TextStyle {
@@ -39,6 +40,8 @@ class Painter {
   void fill_rrect(const Rect& r, float radius, Color c);
   void stroke_rrect(const Rect& r, float radius, Color c, float w = 1);
   void shadow(const Rect& r, float radius, float spread, float alpha);
+  // glass card: shadow + translucent fill + top sheen + hairline border (all params come from Tokens)
+  void card(const Rect& r, float radius, Color bg, float border_alpha, float shadow_spread, float shadow_alpha);
   void text(const std::string& s, const TextStyle& st, float x, float y, Color c, float max_w = -1);
   void text_centered(const std::string& s, const TextStyle& st, const Rect& box, Color c);
   void icon(Icon id, const Rect& box, Color c, int level = 100);
@@ -50,6 +53,7 @@ class Painter {
 Size measure_text(const std::string& s, const TextStyle& st);
 void text_init(const std::string& family, const std::vector<std::string>& font_files);
 void text_set_family(const std::string& family);
+void text_set_scale(float k);  // global font scale 0.8..1.4
 void text_cache_clear();
 
 }  // namespace ps

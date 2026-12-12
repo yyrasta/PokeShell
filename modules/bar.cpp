@@ -65,7 +65,15 @@ namespace {
 const TextStyle kText{13, 500};
 const TextStyle kSmall{11, 500};
 
-// --- workspaces: pixel-numbered "party slots"
+static std::string to_roman(int n) {
+  static const std::pair<int, const char*> t[] = {{10, "X"}, {9, "IX"}, {5, "V"}, {4, "IV"}, {1, "I"}};
+  std::string s;
+  for (auto& [v, r] : t)
+    while (n >= v) s += r, n -= v;
+  return s.empty() ? std::to_string(n) : s;
+}
+
+// --- workspaces: roman-numeral pills (or arabic / pixel digits via workspace_style)
 std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
   auto box = std::make_unique<Box>(!c.vertical, 4);
   Box* raw = box.get();
@@ -90,7 +98,8 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
       } else win[size_t(it - ids.begin())] = w.windows;
     }
     raw->clear_kids();
-    const bool pills = sh.cfg.ws_style == "pills";
+    const bool pills = sh.cfg.ws_style != "pixel";
+    const bool roman = sh.cfg.ws_style == "roman";
     for (size_t i = 0; i < ids.size(); ++i) {
       int id = ids[i];
       auto b = std::make_unique<Button>(true, 0);
@@ -101,10 +110,11 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
         // the number, empty ones a small dot. Same click target size for all, so the bar never jitters.
         struct Pill : Widget {
           int n = 1;
+          std::string label;
           bool active = false, occupied = false, vert = false;
           Color accent, accent_fg, text, dim;
           Size measure(Painter&) override {
-            float l = active ? 30.f : 22.f, t = 22.f;
+            float l = active ? std::max(32.f, measure_text(label, TextStyle{11, 700}).w + 18) : 22.f, t = 22.f;
             return vert ? Size{t, l} : Size{l, t};
           }
           void draw_self(Painter& p) override {
@@ -114,12 +124,13 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
                             : Rect{rect.x + (rect.w - d) / 2, rect.y + (rect.h - d) / 2, d, d};
             if (active) p.fill_rrect(r, d / 2, accent);
             else if (occupied) p.fill_rrect(r, d / 2, text.with_alpha(0.12f));
-            if (active || occupied) p.text_centered(std::to_string(n), TextStyle{11, 700}, r, active ? accent_fg : text);
+            if (active || occupied) p.text_centered(label, TextStyle{11, 700}, r, active ? accent_fg : text);
             else p.fill_rrect(Rect{rect.x + rect.w / 2 - 3, rect.y + rect.h / 2 - 3, 6, 6}, 3, dim.with_alpha(0.55f));
           }
         };
         auto pill = std::make_unique<Pill>();
         pill->n = id;
+        pill->label = roman ? to_roman(id) : std::to_string(id);
         pill->active = is_active;
         pill->occupied = occupied;
         pill->vert = vertical;

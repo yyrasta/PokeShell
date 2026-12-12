@@ -87,6 +87,9 @@ class Box : public Widget {
   bool stretch = false;  // cross-axis: fill instead of centre
   bool cross_start = false;   // cross-axis: align to start instead of centre
   bool center_main = false;   // main-axis: centre the content when nothing flexes
+  float min_w = 0, min_h = 0; // lower bound for measure()
+  bool glass = false;         // draw as a floating glass card (shadow + sheen), see Painter::card
+  float shadow_spread = 0, shadow_alpha = 0, border_alpha = 0;
   void set_pad(float all) { pad_l = pad_t = pad_r = pad_b = all; }
   void set_pad(float h, float v) {
     pad_l = pad_r = h;

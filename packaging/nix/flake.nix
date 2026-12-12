@@ -13,7 +13,7 @@
           src = ../..;
           nativeBuildInputs = with pkgs; [ cmake ninja pkg-config wayland-scanner ];
           buildInputs = with pkgs; [ wayland wayland-protocols libxkbcommon pango cairo
-                                     fontconfig systemd libpulseaudio pam tomlplusplus stb ];
+                                     fontconfig systemd libpulseaudio pam tomlplusplus stb librsvg ];
           doCheck = true;
         };
       });

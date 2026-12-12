@@ -32,13 +32,14 @@ It sleeps in `epoll_wait(-1)` when nothing is happening. Timers exist only while
 
 ## Features
 
-- **Bar**: workspaces as "party slots" in pixel digits, clock, window title, network, volume, battery, notification bell, control-center button and a little companion creature. Four presets: **Floating Island**, **Classic Dock**, **Sidebar**, **Minimal**. Switch live.
-- **Launcher**: fuzzy search over `.desktop` apps, keyboard-first.
+- **Bar**: Roman-numeral workspace pills, clock, window title, network, volume, battery, notification bell, control-center button and a little companion creature. Four presets: **Floating Island**, **Classic Dock**, **Sidebar**, **Minimal**. Switch live.
+- **Launcher**: glass card with category sidebar, icon grid, favorites (`dock_pinned`) and recents, fuzzy search, `>` to run a command. Arrow keys, Tab (category), Enter, Esc. Real icons: freedesktop icon themes incl. SVG (librsvg).
 - **Notification daemon**: implements `org.freedesktop.Notifications` natively (actions, urgency, Do Not Disturb, history in the control center).
-- **Control Center**: volume/brightness sliders, toggles (network, power profile, DND), theme and layout chips, notification list, power row.
+- **Control Center**: Wi-Fi and Bluetooth (BlueZ) cards, battery, volume/brightness sliders, DND and power-mode toggles, notification list, power row.
+- **Settings app** (`SUPER+I` / `pokeshell ctl settings toggle`): theme, accent colour, icon theme, corner radius, transparency, blur, shadows, animation speed, bar layout/size, workspace style, clock/date format, per-module visibility, panel and text size, terminal, timeouts. Applies live and persists to `state.toml`; no config editing, no C++.
 - **OSD**: volume and brightness popups.
 - **Lock screen**: `ext-session-lock-v1` + PAM. A separate short-lived process, so a shell crash never unlocks your session.
-- **Wallpapers + themes**: data-driven TOML themes (design tokens) and layouts. Three themes included: *Ember Night*, *Tidepool*, *Meadow Day*.
+- **Wallpapers + themes**: data-driven TOML themes (design tokens) and layouts. Nine themes included: *Catppuccin Mocha* (default, with an original midnight-Japan wallpaper), *Catppuccin Latte*, *Nord*, *Tokyo Night*, *Rosé Pine*, *Gruvbox*, *Dracula*, *Ember Night*, *Tidepool*, *Meadow Day*.
 - **Sprite packs**: pluggable pixel-art packs for the companion creature. All art is original.
 - **Graceful failure**: no PulseAudio? No battery? Another notification daemon running? That module just turns itself off and logs why.
 
@@ -104,10 +105,11 @@ To use PokeShell as your daily shell later: copy the `exec`, layer-rule and keyb
 |---|---|
 | `SUPER + SPACE` | Launcher |
 | `SUPER + N` | Control Center |
+| `SUPER + I` | Settings |
 | `SUPER + SHIFT + L` | Lock screen |
 | `SUPER + D` | Do Not Disturb |
 | `SUPER + SHIFT + W` | Next wallpaper |
-| `SUPER + SHIFT/CTRL/ALT + T` | Theme: Ember Night / Tidepool / Meadow Day |
+| `SUPER + SHIFT/CTRL/ALT + T` | Theme: Catppuccin Mocha / Tokyo Night / Catppuccin Latte |
 | `SUPER + ALT + 1…4` | Layout: Island / Dock / Sidebar / Minimal |
 | `SUPER + ALT + R` | Reload PokeShell config |
 | `SUPER + RETURN / E / B` | Terminal / files / browser (edit at top of the file) |
@@ -132,7 +134,7 @@ pokeshell ctl commands      # full list
 
 User config lives in `~/.config/pokeshell/config.toml` (see [`config.example.toml`](config.example.toml)).
 Themes, layouts and sprite packs are plain data: drop your own into `~/.config/pokeshell/{themes,layouts}` or
-`~/.local/share/pokeshell/assets/sprites`. Runtime choices (theme, layout, wallpaper, DND) persist in `state.toml`.
+`~/.local/share/pokeshell/assets/sprites`. Everything the settings app changes (theme, accent, radius, opacity, layout, sizes, hidden modules, …) persists in `~/.local/state/pokeshell/state.toml` and wins over `config.toml`; delete a line there to fall back.
 
 Search order: user config → user data → `$POKESHELL_DATA` → `/usr/local/share/pokeshell` → `/usr/share/pokeshell`.
 
@@ -149,10 +151,10 @@ Search order: user config → user data → `$POKESHELL_DATA` → `/usr/local/sh
 
 ## Status: honest version
 
-Verified in a headless sway session with a fake Hyprland IPC: 18 unit tests, 30 integration checks, ASan/UBSan clean (only third-party fontconfig leaks), visual checks of every layout, theme and overlay, lock screen unlock and wrong-password paths.
+Verified in a headless sway session with a fake Hyprland IPC: 21 unit tests, integration checks (launcher keyboard navigation, settings persistence, toasts, DND, lock/unlock), ASan/UBSan clean, visual checks of the bar layouts, launcher, control center and settings. Measured idle (bar only): 0 wakeups / 30 s, ~29 MB PSS, ~33 ms to ready, 1.1 MB stripped binary. Toasts and OSD are restyled with the new tokens but do not fade yet.
 
 **Not yet verified on real hardware**: real Hyprland + GPU, multi-monitor, audio, battery, brightness, NetworkManager, power profiles, real-user PAM, Devanagari/emoji text.
-**Not implemented yet**: SVG app icons (letter avatars are used), idle auto-lock (use hypridle + `pokeshell lock`), system tray, MPRIS, non-Hyprland workspace backends.
+**Not implemented yet**: idle auto-lock (use hypridle + `pokeshell lock`), system tray, MPRIS, non-Hyprland workspace backends.
 
 ## Architecture (short)
 

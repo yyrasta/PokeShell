@@ -10,7 +10,7 @@ namespace ps {
 
 // Design tokens (Phase 2). Everything the UI draws comes from here; nothing is hard-coded in widgets.
 struct Theme {
-  std::string name = "ember-night";
+  std::string name = "catppuccin-mocha";
   bool dark = true;
   Color bg{0.07f, 0.08f, 0.11f, 0.90f};       // bars, panels
   Color surface{0.11f, 0.12f, 0.17f, 1};      // cards inside panels
@@ -18,8 +18,8 @@ struct Theme {
   Color border{1, 1, 1, 0.08f};
   Color text{0.92f, 0.93f, 0.96f, 1};
   Color text_dim{0.60f, 0.63f, 0.72f, 1};
-  Color accent{1.0f, 0.55f, 0.28f, 1};
-  Color accent_fg{0.10f, 0.07f, 0.05f, 1};
+  Color accent{0.706f, 0.745f, 0.996f, 1};
+  Color accent_fg{0.118f, 0.118f, 0.180f, 1};
   Color ok{0.45f, 0.82f, 0.50f, 1};
   Color warn{0.98f, 0.80f, 0.30f, 1};
   Color danger{0.95f, 0.38f, 0.38f, 1};
@@ -52,7 +52,7 @@ struct Layout {
 };
 
 struct Config {
-  std::string theme = "ember-night";
+  std::string theme = "catppuccin-mocha";
   std::string layout = "island";
   std::string wallpaper;            // empty => theme default
   bool wallpaper_enabled = true;
@@ -72,9 +72,14 @@ struct Config {
   std::string accent;                      // "#rrggbb" or "" = use the theme's accent
   float radius = -1;                       // corner radius in px, <0 = theme default
   float opacity = -1;                      // bar/panel background opacity 0.3..1, <0 = theme default
-  std::string ws_style = "pills";          // pills | pixel
+  std::string ws_style = "roman";          // roman | pills (arabic) | pixel
   std::string icon_theme;                  // "" = follow the GTK icon theme
   std::vector<std::string> hidden_modules; // module names removed from every bar
+  float font_scale = 1;                    // global text scale 0.8..1.4
+  float anim_speed = 1;                    // 0 = animations off, 1 = normal, up to 3
+  float bar_scale = 1;                     // bar thickness multiplier
+  float panel_scale = 1;                   // launcher / control center / toast size multiplier
+  bool shadows = true;
   // keys the settings app has written; only these are serialized, so hand-written config.toml values survive
   std::set<std::string> gui_keys;
   bool module_hidden(const std::string& m) const {

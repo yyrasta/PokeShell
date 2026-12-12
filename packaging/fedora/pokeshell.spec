@@ -6,7 +6,7 @@ License:        MIT
 Source0:        %{name}-%{version}.tar.gz
 BuildRequires:  cmake gcc-c++ ninja-build pkgconf-pkg-config
 BuildRequires:  wayland-devel wayland-protocols-devel libxkbcommon-devel
-BuildRequires:  pango-devel cairo-devel fontconfig-devel systemd-devel
+BuildRequires:  pango-devel cairo-devel fontconfig-devel systemd-devel librsvg2-devel
 BuildRequires:  pulseaudio-libs-devel pam-devel tomlplusplus-devel stb_image-devel
 
 %description

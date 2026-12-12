@@ -16,18 +16,23 @@ PopupPlacement popup_placement(const Layout& l);
 class ControlCenter {
  public:
   explicit ControlCenter(Shell& sh) : sh_(sh) {}
-  ~ControlCenter() { close(); }
+  ~ControlCenter() { destroy(); }
   void open();
-  void close();
+  void close();    // animated
+  void destroy();  // immediate
   void toggle() { is_open() ? close() : open(); }
-  bool is_open() const { return surf_ != nullptr; }
+  bool is_open() const { return surf_ != nullptr && !closing_; }
   Surface* surface() { return surf_.get(); }
 
  private:
   void build();
+  void rebuild();
+  void update_blur();
+  std::unique_ptr<Box> build_root();
   Shell& sh_;
   std::unique_ptr<Surface> surf_, catcher_;
   Conns conns_;
+  bool closing_ = false;
 };
 
 }  // namespace ps

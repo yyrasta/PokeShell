@@ -73,7 +73,10 @@ Size Box::measure(Painter& p) {
     ++n;
   }
   if (n > 1) main += spacing * float(n - 1);
-  return horizontal ? Size{main + pad_l + pad_r, cross + pad_t + pad_b} : Size{cross + pad_l + pad_r, main + pad_t + pad_b};
+  Size s = horizontal ? Size{main + pad_l + pad_r, cross + pad_t + pad_b} : Size{cross + pad_l + pad_r, main + pad_t + pad_b};
+  s.w = std::max(s.w, min_w);
+  s.h = std::max(s.h, min_h);
+  return s;
 }
 
 void Box::layout(Rect r) {
@@ -107,6 +110,10 @@ void Box::layout(Rect r) {
 }
 
 void Box::draw_self(Painter& p) {
+  if (glass) {
+    p.card(rect, radius, bg, border_alpha, shadow_spread, shadow_alpha);
+    return;
+  }
   p.fill_rrect(rect, radius, bg);
   if (border.a > 0 && border_w > 0) p.stroke_rrect(rect, radius, border, border_w);
 }

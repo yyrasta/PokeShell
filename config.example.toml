@@ -1,6 +1,6 @@
 # ~/.config/pokeshell/config.toml  -- every key is optional
 [general]
-theme = "ember-night"      # ember-night | tidepool | meadow-day | your own in ~/.config/pokeshell/themes/
+theme = "catppuccin-mocha"  # catppuccin-mocha | catppuccin-latte | nord | tokyo-night | rose-pine | gruvbox | dracula | ember-night | tidepool | meadow-day | your own in ~/.config/pokeshell/themes/
 layout = "island"          # island | dock | sidebar | minimal
 terminal = "foot"
 time_format = "%H:%M"

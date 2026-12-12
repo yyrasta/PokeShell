@@ -330,7 +330,19 @@ void Surface::paint() {
   cairo_scale(cr, s, s);
   Rect clip{float(redraw.x / s), float(redraw.y / s), float(redraw.w / s), float(redraw.h / s)};
   Painter p(cr, s, *theme_, clip);
+  const bool fx = fx_alpha_ < 0.999f || fx_dy_ != 0.f;
+  if (fx) cairo_push_group(cr);
   root_->draw(p);
+  if (fx) {  // open/close animation: render the whole tree into a group, then composite with alpha + vertical offset
+    cairo_pattern_t* pat = cairo_pop_group(cr);
+    cairo_matrix_t m;
+    cairo_matrix_init_translate(&m, 0, -double(fx_dy_) * s);
+    cairo_pattern_set_matrix(pat, &m);
+    cairo_identity_matrix(cr);
+    cairo_set_source(cr, pat);
+    cairo_paint_with_alpha(cr, std::clamp(fx_alpha_, 0.f, 1.f));
+    cairo_pattern_destroy(pat);
+  }
   cairo_destroy(cr);
   cairo_surface_flush(b->cs);
   wl_surface_attach(surf_, b->wl, 0, 0);
@@ -340,6 +352,13 @@ void Surface::paint() {
   wl_surface_commit(surf_);
   b->busy = true;
   ++commits;
+}
+
+void Surface::set_fx(float alpha, float dy) {
+  if (alpha == fx_alpha_ && dy == fx_dy_) return;
+  fx_alpha_ = alpha;
+  fx_dy_ = dy;
+  damage_all();
 }
 
 void Surface::set_margin(int t, int r, int b, int l) {

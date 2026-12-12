@@ -1,0 +1,23 @@
+name = "catppuccin-mocha"
+dark = true
+[colors]
+bg         = "#1e1e2ed9"
+surface    = "#313244"
+surface_hi = "#45475a"
+border     = "#cdd6f424"
+text       = "#cdd6f4"
+text_dim   = "#a6adc8"
+accent     = "#b4befe"
+accent_fg  = "#1e1e2e"
+ok         = "#a6e3a1"
+warn       = "#f9e2af"
+danger     = "#f38ba8"
+[metrics]
+radius = 16
+radius_small = 10
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/midnight-lake.png"
+sprite_pack = "sprigs"

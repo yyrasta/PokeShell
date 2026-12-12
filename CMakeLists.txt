@@ -85,7 +85,7 @@ add_library(ps_core STATIC
   services/hypr.cpp services/apps.cpp services/battery.cpp services/audio.cpp services/notifd.cpp
   services/sysinfo.cpp services/icons.cpp
   modules/shell.cpp modules/bar.cpp modules/launcher.cpp modules/panel.cpp modules/overlays.cpp modules/wallpaper.cpp
-  modules/lock.cpp)
+  modules/lock.cpp modules/settings.cpp)
 target_include_directories(ps_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(ps_core PUBLIC ps_protocols PkgConfig::XKB PkgConfig::PANGOCAIRO PkgConfig::FONTCONFIG
                       PkgConfig::SYSTEMD ${TOML_TARGET})

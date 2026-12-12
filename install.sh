@@ -61,19 +61,19 @@ install_deps() {
       say "Fedora-family: installing build dependencies with dnf"
       $SUDO dnf install -y cmake gcc-c++ ninja-build pkgconf-pkg-config git \
         wayland-devel wayland-protocols-devel libxkbcommon-devel pango-devel cairo-devel \
-        fontconfig-devel systemd-devel pulseaudio-libs-devel pam-devel tomlplusplus-devel stb_image-devel ;;
+        fontconfig-devel systemd-devel pulseaudio-libs-devel pam-devel tomlplusplus-devel stb_image-devel librsvg2-devel ;;
     *arch*)
       say "Arch-family: installing build dependencies with pacman"
       $SUDO pacman -S --needed --noconfirm base-devel cmake ninja git wayland wayland-protocols \
-        libxkbcommon pango cairo fontconfig systemd-libs libpulse pam tomlplusplus stb ;;
+        libxkbcommon pango cairo fontconfig systemd-libs libpulse pam tomlplusplus stb librsvg ;;
     *debian*|*ubuntu*)
       say "Debian-family: installing build dependencies with apt"
       $SUDO apt-get update
       $SUDO apt-get install -y build-essential cmake ninja-build pkg-config git libwayland-dev \
         wayland-protocols libxkbcommon-dev libpango1.0-dev libcairo2-dev libfontconfig-dev \
-        libsystemd-dev libpulse-dev libpam0g-dev libtomlplusplus-dev libstb-dev ;;
+        libsystemd-dev libpulse-dev libpam0g-dev libtomlplusplus-dev libstb-dev librsvg2-dev ;;
     *) warn "unknown distro '$id'. Install the equivalents of: cmake ninja pkg-config wayland(-protocols)"
-       warn "xkbcommon pango cairo fontconfig libsystemd libpulse pam tomlplusplus stb (dev packages), then rerun with --no-deps." ;
+       warn "xkbcommon pango cairo fontconfig libsystemd libpulse pam tomlplusplus stb librsvg (dev packages), then rerun with --no-deps." ;
        return 1 ;;
   esac
 }

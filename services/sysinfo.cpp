@@ -108,6 +108,98 @@ void SysInfo::cycle_profile() {
   }
 }
 
+// ---- Bluetooth (BlueZ) ----------------------------------------------------------------------------------------------
+// One GetManagedObjects call (without activating bluetoothd) gives adapter power + connected devices. It runs at start
+// and on BlueZ PropertiesChanged signals only.
+void SysInfo::read_bluetooth() {
+  if (!sys_) return;
+  sd_bus_message* m = nullptr;
+  sd_bus_message* reply = nullptr;
+  sd_bus_error err = SD_BUS_ERROR_NULL;
+  bool ok = false, on = false;
+  int conn = 0;
+  std::string dev, path;
+  if (sd_bus_message_new_method_call(sys_.get(), &m, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects") >= 0) {
+    sd_bus_message_set_auto_start(m, 0);
+    if (sd_bus_call(sys_.get(), m, 500000, &err, &reply) >= 0 && reply &&
+        sd_bus_message_enter_container(reply, 'a', "{oa{sa{sv}}}") >= 0) {
+      const char* opath;
+      while (sd_bus_message_enter_container(reply, 'e', "oa{sa{sv}}") > 0) {
+        sd_bus_message_read(reply, "o", &opath);
+        sd_bus_message_enter_container(reply, 'a', "{sa{sv}}");
+        const char* iface;
+        while (sd_bus_message_enter_container(reply, 'e', "sa{sv}") > 0) {
+          sd_bus_message_read(reply, "s", &iface);
+          const bool is_adapter = std::strcmp(iface, "org.bluez.Adapter1") == 0, is_dev = std::strcmp(iface, "org.bluez.Device1") == 0;
+          if (is_adapter && !ok) {
+            ok = true;
+            path = opath;
+          }
+          bool connected = false;
+          std::string alias;
+          sd_bus_message_enter_container(reply, 'a', "{sv}");
+          const char* key;
+          while (sd_bus_message_enter_container(reply, 'e', "sv") > 0) {
+            sd_bus_message_read(reply, "s", &key);
+            char type = 0;
+            const char* contents = nullptr;
+            sd_bus_message_peek_type(reply, &type, &contents);
+            bool handled = false;
+            if (contents && contents[0] == 'b' && ((is_adapter && !std::strcmp(key, "Powered")) || (is_dev && !std::strcmp(key, "Connected")))) {
+              int v = 0;
+              sd_bus_message_enter_container(reply, 'v', "b");
+              sd_bus_message_read(reply, "b", &v);
+              sd_bus_message_exit_container(reply);
+              if (is_adapter) on = v;
+              else connected = v;
+              handled = true;
+            } else if (contents && contents[0] == 's' && is_dev && !std::strcmp(key, "Alias")) {
+              const char* s = nullptr;
+              sd_bus_message_enter_container(reply, 'v', "s");
+              sd_bus_message_read(reply, "s", &s);
+              sd_bus_message_exit_container(reply);
+              if (s) alias = s;
+              handled = true;
+            }
+            if (!handled) sd_bus_message_skip(reply, "v");
+            sd_bus_message_exit_container(reply);
+          }
+          sd_bus_message_exit_container(reply);  // a{sv}
+          sd_bus_message_exit_container(reply);  // sa{sv}
+          if (is_dev && connected) {
+            if (conn++ == 0) dev = alias;
+          }
+        }
+        sd_bus_message_exit_container(reply);  // a{sa{sv}}
+        sd_bus_message_exit_container(reply);  // oa{...}
+      }
+    }
+  }
+  sd_bus_error_free(&err);
+  sd_bus_message_unref(m);
+  sd_bus_message_unref(reply);
+  if (ok != bt_ok_ || on != bt_on_ || dev != bt_dev_ || conn != bt_conn_) {
+    bt_ok_ = ok;
+    bt_on_ = on;
+    bt_dev_ = dev;
+    bt_conn_ = conn;
+    bt_path_ = path;
+    bt_changed.emit();
+  } else bt_path_ = path;
+}
+
+void SysInfo::set_bluetooth_enabled(bool on) {
+  if (!sys_ || !bt_ok_ || bt_path_.empty()) return;
+  if (sd_bus_set_property(sys_.get(), "org.bluez", bt_path_.c_str(), "org.bluez.Adapter1", "Powered", nullptr, "b", int(on)) >= 0) {
+    bt_on_ = on;
+    if (!on) {
+      bt_conn_ = 0;
+      bt_dev_.clear();
+    }
+    bt_changed.emit();
+  }
+}
+
 static int on_props(sd_bus_message*, void* u, sd_bus_error*) {
   auto* f = static_cast<std::function<void()>*>(u);
   (*f)();
@@ -150,8 +242,13 @@ void SysInfo::start() {
   s = nullptr;
   if (sd_bus_match_signal(sys_.get(), &s, "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "org.freedesktop.DBus.Properties",
                           "PropertiesChanged", on_props, &on_pp) >= 0) slots_.push_back(s);
+  static std::function<void()> on_bt;
+  on_bt = [this] { read_bluetooth(); };
+  s = nullptr;
+  if (sd_bus_match_signal(sys_.get(), &s, "org.bluez", nullptr, "org.freedesktop.DBus.Properties", "PropertiesChanged", on_props, &on_bt) >= 0) slots_.push_back(s);
   read_nm();
   read_profile();
+  read_bluetooth();
 }
 
 int SysInfo::mem_percent() {

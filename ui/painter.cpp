@@ -22,12 +22,13 @@ struct Cached {
   int w, h;  // logical px
 };
 std::unordered_map<std::string, Cached> g_cache;
+float g_scale = 1.f;  // user font scale
 
 void set_src(cairo_t* cr, Color c) { cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a); }
 
 PangoLayout* get_layout(const std::string& s, const TextStyle& st, int& w, int& h, float max_w) {
-  char key[64];
-  std::snprintf(key, sizeof key, "%.2f|%d|%d|%.0f|", st.size, st.weight, st.tabular, max_w);
+  char key[80];
+  std::snprintf(key, sizeof key, "%.2f|%.2f|%d|%d|%.0f|", st.size, g_scale, st.weight, st.tabular, max_w);
   std::string k = std::string(key) + s;
   auto it = g_cache.find(k);
   if (it != g_cache.end()) {
@@ -39,7 +40,7 @@ PangoLayout* get_layout(const std::string& s, const TextStyle& st, int& w, int& 
   PangoLayout* l = pango_layout_new(g_ctx);
   PangoFontDescription* fd = pango_font_description_new();
   pango_font_description_set_family(fd, g_family.c_str());
-  pango_font_description_set_absolute_size(fd, st.size * PANGO_SCALE);
+  pango_font_description_set_absolute_size(fd, st.size * g_scale * PANGO_SCALE);
   pango_font_description_set_weight(fd, PangoWeight(st.weight));
   pango_layout_set_font_description(l, fd);
   pango_font_description_free(fd);
@@ -86,6 +87,12 @@ void text_init(const std::string& family, const std::vector<std::string>& font_f
   g_measure_surface = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
   g_measure_cr = cairo_create(g_measure_surface);
 }
+void text_set_scale(float k) {
+  k = std::clamp(k, 0.8f, 1.4f);
+  if (k == g_scale) return;
+  g_scale = k;
+  text_cache_clear();
+}
 void text_set_family(const std::string& family) {
   if (family == g_family) return;
   g_family = family;
@@ -126,12 +133,33 @@ void Painter::stroke_rrect(const Rect& r, float radius, Color c, float w) {
   cairo_stroke(cr);
 }
 void Painter::shadow(const Rect& r, float radius, float spread, float alpha) {
-  // Cheap layered shadow (no blur kernel): a few expanding translucent rounded rects.
-  for (int i = 4; i >= 1; --i) {
-    float e = spread * float(i) / 4.f;
-    Rect s{r.x - e, r.y - e + spread * 0.35f, r.w + 2 * e, r.h + 2 * e};
-    fill_rrect(s, radius + e, Color{0, 0, 0, alpha * 0.22f / float(i)});
+  // Cheap layered shadow (no blur kernel): expanding translucent rounded rects with a gentle downward bias. Eight
+  // layers keep the falloff smooth enough that no banding shows on dark backgrounds, at a few fills per frame.
+  const int n = 8;
+  for (int i = n; i >= 1; --i) {
+    float k = float(i) / float(n);
+    float e = spread * k;
+    Rect q{r.x - e, r.y - e + spread * 0.40f, r.w + 2 * e, r.h + 2 * e};
+    float a = alpha * 0.085f * (1.f - k * 0.55f);
+    fill_rrect(q, radius + e, Color{0.02f, 0.015f, 0.05f, a});
   }
+}
+
+void Painter::card(const Rect& r, float radius, Color bg, float border_alpha, float shadow_spread, float shadow_alpha) {
+  if (shadow_spread > 0.5f) shadow(r, radius, shadow_spread, shadow_alpha);
+  fill_rrect(r, radius, bg);
+  // glass sheen: a faint light-to-clear vertical gradient so panels read as a surface, not a flat slab
+  cairo_save(cr);
+  rrect_path(r, radius);
+  cairo_clip(cr);
+  cairo_pattern_t* g = cairo_pattern_create_linear(0, r.y, 0, r.y + std::min(r.h, 90.f));
+  cairo_pattern_add_color_stop_rgba(g, 0, 1, 1, 1, 0.045);
+  cairo_pattern_add_color_stop_rgba(g, 1, 1, 1, 1, 0.0);
+  cairo_set_source(cr, g);
+  cairo_paint(cr);
+  cairo_pattern_destroy(g);
+  cairo_restore(cr);
+  if (border_alpha > 0) stroke_rrect(Rect{r.x + 0.5f, r.y + 0.5f, r.w - 1, r.h - 1}, std::max(0.f, radius - 0.5f), Color{1, 1, 1, border_alpha}, 1);
 }
 
 void Painter::text(const std::string& s, const TextStyle& st, float x, float y, Color c, float max_w) {
@@ -174,6 +202,103 @@ void Painter::icon(Icon id, const Rect& box, Color c, int level) {
     cairo_stroke(cr);
   };
   switch (id) {
+    case Icon::Star: {
+      for (int i = 0; i < 10; ++i) {
+        double a = -M_PI / 2 + i * M_PI / 5, r = (i % 2) ? 3.3 : 7;
+        (i ? cairo_line_to : cairo_move_to)(cr, 8 + std::cos(a) * r, 8.4 + std::sin(a) * r);
+      }
+      cairo_close_path(cr);
+      cairo_stroke(cr);
+      break;
+    }
+    case Icon::Clock:
+      arc(8, 8, 6, 0, 2 * M_PI);
+      line(8, 4.6, 8, 8);
+      line(8, 8, 10.6, 9.6);
+      break;
+    case Icon::Globe:
+      arc(8, 8, 6, 0, 2 * M_PI);
+      line(2, 8, 14, 8);
+      cairo_save(cr);
+      cairo_translate(cr, 8, 8);
+      cairo_scale(cr, 0.45, 1);
+      arc(0, 0, 6, 0, 2 * M_PI);
+      cairo_restore(cr);
+      break;
+    case Icon::Code:
+      line(5.5, 4.5, 2, 8);
+      line(2, 8, 5.5, 11.5);
+      line(10.5, 4.5, 14, 8);
+      line(14, 8, 10.5, 11.5);
+      line(9, 3.5, 7, 12.5);
+      break;
+    case Icon::Doc:
+      cairo_move_to(cr, 3.5, 2);
+      cairo_line_to(cr, 9.5, 2);
+      cairo_line_to(cr, 12.5, 5);
+      cairo_line_to(cr, 12.5, 14);
+      cairo_line_to(cr, 3.5, 14);
+      cairo_close_path(cr);
+      cairo_stroke(cr);
+      line(6, 8, 10, 8);
+      line(6, 10.8, 10, 10.8);
+      break;
+    case Icon::Gamepad:
+      cairo_new_sub_path(cr);
+      cairo_move_to(cr, 4.5, 5);
+      cairo_line_to(cr, 11.5, 5);
+      cairo_curve_to(cr, 14.5, 5, 15, 12, 13, 12);
+      cairo_curve_to(cr, 11.5, 12, 11, 10.5, 10, 10.5);
+      cairo_line_to(cr, 6, 10.5);
+      cairo_curve_to(cr, 5, 10.5, 4.5, 12, 3, 12);
+      cairo_curve_to(cr, 1, 12, 1.5, 5, 4.5, 5);
+      cairo_close_path(cr);
+      cairo_stroke(cr);
+      line(5, 6.8, 5, 9);
+      line(3.9, 7.9, 6.1, 7.9);
+      cairo_arc(cr, 10.6, 7.3, 0.7, 0, 2 * M_PI);
+      cairo_fill(cr);
+      break;
+    case Icon::Bluetooth:
+    case Icon::BluetoothOff:
+      cairo_move_to(cr, 4, 5);
+      cairo_line_to(cr, 11.5, 11);
+      cairo_line_to(cr, 8, 14);
+      cairo_line_to(cr, 8, 2);
+      cairo_line_to(cr, 11.5, 5);
+      cairo_line_to(cr, 4, 11);
+      cairo_stroke(cr);
+      if (id == Icon::BluetoothOff) line(2.5, 2.5, 13.5, 13.5);
+      break;
+    case Icon::Folder:
+      cairo_move_to(cr, 2, 4.5);
+      cairo_line_to(cr, 6.2, 4.5);
+      cairo_line_to(cr, 7.6, 6);
+      cairo_line_to(cr, 14, 6);
+      cairo_line_to(cr, 14, 12.5);
+      cairo_line_to(cr, 2, 12.5);
+      cairo_close_path(cr);
+      cairo_stroke(cr);
+      break;
+    case Icon::Sliders:
+      line(2.5, 4.5, 13.5, 4.5);
+      line(2.5, 8, 13.5, 8);
+      line(2.5, 11.5, 13.5, 11.5);
+      cairo_arc(cr, 10, 4.5, 1.6, 0, 2 * M_PI); cairo_fill(cr);
+      cairo_arc(cr, 5.5, 8, 1.6, 0, 2 * M_PI); cairo_fill(cr);
+      cairo_arc(cr, 9, 11.5, 1.6, 0, 2 * M_PI); cairo_fill(cr);
+      break;
+    case Icon::Home:
+      cairo_move_to(cr, 2, 8);
+      cairo_line_to(cr, 8, 2.5);
+      cairo_line_to(cr, 14, 8);
+      cairo_stroke(cr);
+      cairo_move_to(cr, 3.8, 7);
+      cairo_line_to(cr, 3.8, 13.5);
+      cairo_line_to(cr, 12.2, 13.5);
+      cairo_line_to(cr, 12.2, 7);
+      cairo_stroke(cr);
+      break;
     case Icon::Search:
       arc(7, 7, 4.5, 0, 2 * M_PI);
       line(10.4, 10.4, 14, 14);

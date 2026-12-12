@@ -101,11 +101,25 @@ bool parse_config(const std::string& src, Config& c, std::string& err) {
     get<bool>(*f, "sprite_animation", c.sprite_animation);
     get<int>(*f, "sprite_period_ms", c.sprite_period_ms);
   }
+  if (auto* u = t["ui"].as_table()) {
+    auto f = [&](const char* k, float& out) { if (auto v = (*u)[k].value<double>()) out = float(*v); };
+    f("font_scale", c.font_scale); f("anim_speed", c.anim_speed); f("bar_scale", c.bar_scale);
+    f("panel_scale", c.panel_scale); f("radius", c.radius); f("opacity", c.opacity);
+    get<bool>(*u, "shadows", c.shadows);
+    get<std::string>(*u, "accent", c.accent);
+    get<std::string>(*u, "workspace_style", c.ws_style);
+    get<std::string>(*u, "icon_theme", c.icon_theme);
+    get_strs(*u, "hidden_modules", c.hidden_modules);
+  }
   if (auto* n = t["notifications"].as_table()) {
     get<int>(*n, "toast_timeout_ms", c.toast_timeout_ms);
     get<int>(*n, "osd_timeout_ms", c.osd_timeout_ms);
   }
   c.sprite_period_ms = std::clamp(c.sprite_period_ms, 250, 10000);  // never a fast timer by config accident
+  c.font_scale = std::clamp(c.font_scale, 0.8f, 1.4f);
+  c.anim_speed = std::clamp(c.anim_speed, 0.f, 3.f);
+  c.bar_scale = std::clamp(c.bar_scale, 0.8f, 1.6f);
+  c.panel_scale = std::clamp(c.panel_scale, 0.8f, 1.4f);
   return true;
 }
 
@@ -223,12 +237,24 @@ bool parse_state(const std::string& src, Config& c, bool& dnd, std::string& err)
     get_strs(t, "hidden_modules", c.hidden_modules);
     c.gui_keys.insert("hidden_modules");
   }
+  for (const char* k : {"font_scale", "anim_speed", "bar_scale", "panel_scale"}) {
+    if (auto v = t[k].value<double>()) {
+      float* dst = std::string(k) == "font_scale" ? &c.font_scale : std::string(k) == "anim_speed" ? &c.anim_speed : std::string(k) == "bar_scale" ? &c.bar_scale : &c.panel_scale;
+      *dst = float(*v);
+      c.gui_keys.insert(k);
+    }
+  }
+  get<bool>(t, "shadows", c.shadows); note("shadows");
+  c.font_scale = std::clamp(c.font_scale, 0.8f, 1.4f);
+  c.anim_speed = std::clamp(c.anim_speed, 0.f, 3.f);
+  c.bar_scale = std::clamp(c.bar_scale, 0.8f, 1.6f);
+  c.panel_scale = std::clamp(c.panel_scale, 0.8f, 1.4f);
   c.sprite_period_ms = std::clamp(c.sprite_period_ms, 250, 10000);
   c.toast_timeout_ms = std::clamp(c.toast_timeout_ms, 1000, 60000);
   c.osd_timeout_ms = std::clamp(c.osd_timeout_ms, 300, 10000);
   if (c.radius >= 0) c.radius = std::clamp(c.radius, 0.f, 32.f);
   if (c.opacity >= 0) c.opacity = std::clamp(c.opacity, 0.3f, 1.f);
-  if (c.ws_style != "pills" && c.ws_style != "pixel") c.ws_style = "pills";
+  if (c.ws_style != "roman" && c.ws_style != "pills" && c.ws_style != "pixel") c.ws_style = "roman";
   return true;
 }
 
@@ -252,6 +278,11 @@ std::string serialize_state(const Config& c, bool dnd) {
   if (has("sprite_animation")) t.insert("sprite_animation", c.sprite_animation);
   if (has("toast_timeout_ms")) t.insert("toast_timeout_ms", c.toast_timeout_ms);
   if (has("osd_timeout_ms")) t.insert("osd_timeout_ms", c.osd_timeout_ms);
+  if (has("font_scale")) t.insert("font_scale", double(c.font_scale));
+  if (has("anim_speed")) t.insert("anim_speed", double(c.anim_speed));
+  if (has("bar_scale")) t.insert("bar_scale", double(c.bar_scale));
+  if (has("panel_scale")) t.insert("panel_scale", double(c.panel_scale));
+  if (has("shadows")) t.insert("shadows", c.shadows);
   if (has("hidden_modules")) {
     toml::array a;
     for (auto& m : c.hidden_modules) a.push_back(m);

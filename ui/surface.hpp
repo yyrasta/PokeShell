@@ -55,6 +55,8 @@ class Surface {
   void request_layout();
   void layout_now();
   void set_margin(int t, int r, int b, int l);
+  // Animation hook: composite the whole tree with `alpha` and shifted down by `dy` logical px (used by Animator).
+  void set_fx(float alpha, float dy);
   void set_keyboard_mode(int m);
   void set_input_regions(const std::vector<Rect>& rects);  // empty vector with `none` => click-through
   void set_input_none();
@@ -118,6 +120,7 @@ class Surface {
   Rect pending_;  // logical
   bool configured_ = false, layout_pending_ = false, paint_scheduled_ = false, redraw_waiting_ = false;
   int req_w_ = 0, req_h_ = 0;
+  float fx_alpha_ = 1, fx_dy_ = 0;
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 

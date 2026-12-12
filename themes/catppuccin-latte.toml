@@ -1,0 +1,23 @@
+name = "catppuccin-latte"
+dark = false
+[colors]
+bg         = "#eff1f5e6"
+surface    = "#e6e9ef"
+surface_hi = "#ccd0da"
+border     = "#4c4f6926"
+text       = "#4c4f69"
+text_dim   = "#6c6f85"
+accent     = "#7287fd"
+accent_fg  = "#eff1f5"
+ok         = "#40a02b"
+warn       = "#df8e1d"
+danger     = "#d20f39"
+[metrics]
+radius = 16
+radius_small = 10
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/sakura-dawn.png"
+sprite_pack = "sprigs"

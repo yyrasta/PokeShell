@@ -53,6 +53,7 @@ bool Apps::parse_desktop(const std::string& text, const std::string& id, const s
     else if (k == "Exec") a.exec = strip_field_codes(v);
     else if (k == "Icon") a.icon = v;
     else if (k == "Keywords") a.keywords = v;
+    else if (k == "Categories") a.categories = v;
     else if (k == "Terminal") a.terminal = v == "true";
     else if ((k == "NoDisplay" || k == "Hidden") && v == "true") hidden = true;
   }
@@ -203,4 +204,18 @@ bool Apps::launch(const AppEntry& a, const std::string& terminal) {
 }
 
 
+}  // namespace ps
+
+namespace ps {
+std::string Apps::category_of(const AppEntry& a) {
+  const std::string cats = ";" + a.categories + ";";
+  auto has = [&](const char* tag) { return cats.find(std::string(";") + tag + ";") != std::string::npos; };
+  if (has("Game")) return "Games";
+  if (has("WebBrowser") || has("Network") || has("Email") || has("InstantMessaging") || has("Chat")) return "Internet";
+  if (has("Development") || has("IDE") || has("TextEditor") || has("Debugger")) return "Development";
+  if (has("Office") || has("Spreadsheet") || has("WordProcessor") || has("Presentation") || has("Viewer")) return "Office";
+  if (has("AudioVideo") || has("Audio") || has("Video") || has("Graphics") || has("Player") || has("Music")) return "Media";
+  if (has("System") || has("Settings") || has("Utility") || has("TerminalEmulator") || has("FileManager") || has("Monitor")) return "System";
+  return "Other";
+}
 }  // namespace ps

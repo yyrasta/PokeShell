@@ -267,3 +267,52 @@ TEST_CASE("lock: dot count is bounded") {
   CHECK(lock_dot_count(5) == 5);
   CHECK(lock_dot_count(1000) == 24);
 }
+
+TEST_CASE("config: GUI overrides round-trip through state.toml") {
+  Config c;
+  c.accent = "#cba6f7";
+  c.radius = 12;
+  c.opacity = 0.8f;
+  c.ws_style = "pills";
+  c.bar_scale = 1.2f;
+  c.hidden_modules = {"clock", "battery"};
+  c.gui_keys = {"accent", "radius", "opacity", "ws_style", "bar_scale", "hidden_modules"};
+  std::string txt = serialize_state(c, false);
+  Config back;
+  bool dnd = true;
+  std::string err;
+  REQUIRE(parse_state(txt, back, dnd, err));
+  CHECK(back.accent == "#cba6f7");
+  CHECK(back.radius == doctest::Approx(12));
+  CHECK(back.opacity == doctest::Approx(0.8f));
+  CHECK(back.ws_style == "pills");
+  CHECK(back.bar_scale == doctest::Approx(1.2f));
+  CHECK(back.module_hidden("clock"));
+  CHECK(back.module_hidden("battery"));
+  CHECK_FALSE(back.module_hidden("volume"));
+}
+
+TEST_CASE("config: apply_theme_overrides changes accent, radius and opacity") {
+  Theme th;
+  Config c;
+  c.accent = "#ff0000";
+  c.radius = 20;
+  c.opacity = 0.5f;
+  apply_theme_overrides(th, c);
+  CHECK(th.accent.r == doctest::Approx(1.0f));
+  CHECK(th.accent.g == doctest::Approx(0.0f));
+  CHECK(th.radius == doctest::Approx(20));
+  CHECK(th.bg.a == doctest::Approx(0.5f));
+}
+
+TEST_CASE("apps: launcher categories come from XDG Categories") {
+  AppEntry a;
+  a.categories = "Utility;TextEditor;Development;";
+  CHECK(Apps::category_of(a) == "Development");
+  a.categories = "Network;WebBrowser;";
+  CHECK(Apps::category_of(a) == "Internet");
+  a.categories = "Game;ActionGame;";
+  CHECK(Apps::category_of(a) == "Games");
+  a.categories = "";
+  CHECK(Apps::category_of(a) == "Other");
+}

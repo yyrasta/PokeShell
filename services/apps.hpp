@@ -8,7 +8,7 @@
 namespace ps {
 
 struct AppEntry {
-  std::string id, name, generic, comment, exec, icon, keywords;
+  std::string id, name, generic, comment, exec, icon, keywords, categories;  // categories: ';'-separated XDG list
   bool terminal = false;
 };
 
@@ -20,6 +20,9 @@ class Apps {
   std::vector<size_t> search(const std::string& query, size_t limit = 64) const;
   const AppEntry* find(const std::string& id_or_class) const;
   void bump_usage(const std::string& id);
+  int usage(const std::string& id) const { return usage_of(id); }
+  // Launcher categories: Internet, Development, Office, Media, Games, System, Other
+  static std::string category_of(const AppEntry& a);
   void load_usage(const std::string& path);
   void save_usage(const std::string& path) const;
   // Fork/exec detached; returns false if the command cannot be started.

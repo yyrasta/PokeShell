@@ -1,0 +1,23 @@
+name = "tokyo-night"
+dark = true
+[colors]
+bg         = "#1a1b26ee"
+surface    = "#24283b"
+surface_hi = "#2f334d"
+border     = "#c0caf51f"
+text       = "#c0caf5"
+text_dim   = "#787c99"
+accent     = "#7aa2f7"
+accent_fg  = "#1a1b26"
+ok         = "#9ece6a"
+warn       = "#e0af68"
+danger     = "#f7768e"
+[metrics]
+radius = 14
+radius_small = 9
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/midnight-lake.png"
+sprite_pack = "sprigs"

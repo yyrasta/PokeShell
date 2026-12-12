@@ -1,0 +1,23 @@
+name = "gruvbox"
+dark = true
+[colors]
+bg         = "#282828ee"
+surface    = "#3c3836"
+surface_hi = "#504945"
+border     = "#ebdbb21f"
+text       = "#ebdbb2"
+text_dim   = "#a89984"
+accent     = "#d79921"
+accent_fg  = "#282828"
+ok         = "#b8bb26"
+warn       = "#fabd2f"
+danger     = "#fb4934"
+[metrics]
+radius = 8
+radius_small = 5
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/midnight-lake.png"
+sprite_pack = "sprigs"

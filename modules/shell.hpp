@@ -11,6 +11,8 @@
 #include "ipc/ipc.hpp"
 #include "services/apps.hpp"
 #include "services/icons.hpp"
+#include "ui/anim.hpp"
+#include "ui/design.hpp"
 #include "services/audio.hpp"
 #include "services/battery.hpp"
 #include "services/hypr.hpp"
@@ -27,6 +29,7 @@ class Launcher;
 class ControlCenter;
 class Osd;
 class Toasts;
+class Settings;
 class WallpaperManager;
 
 // Loads app icons (PNG, and SVG through librsvg when available) on demand, rendered once to a small ARGB surface at
@@ -60,6 +63,8 @@ class Shell {
   Layout layout;
   SpritePack sprites;
   IconCache icons;
+  Tokens ds;
+  Animator anim{loop};
   Hypr hypr;
   Battery battery;
   Audio audio;
@@ -81,7 +86,13 @@ class Shell {
   void close_launcher();
   void toggle_panel();
   void close_panel();
+  void toggle_settings();
+  void open_settings(int page = -1);
   bool set_theme(const std::string& name);
+  void refresh_tokens();
+  // fade/slide a floating surface in or out; `done` runs when finished (use it to destroy the surface after fading out)
+  void fade(Surface* s, bool in, std::function<void()> done = {});
+  void unfade(Surface* s);  // cancel a running fade (call before destroying a surface that may be fading)
   void settings_changed(const char* gui_key, bool rebuild = true);
   bool set_layout(const std::string& id);
   bool set_wallpaper(const std::string& path);
@@ -100,6 +111,7 @@ class Shell {
   ControlCenter* panel() { return panel_.get(); }
   Osd* osd() { return osd_.get(); }
   Toasts* toasts() { return toasts_.get(); }
+  Settings* settings() { return settings_.get(); }
   WallpaperManager* wallpaper() { return wallpaper_.get(); }
 
  private:
@@ -111,7 +123,9 @@ class Shell {
   std::unique_ptr<ControlCenter> panel_;
   std::unique_ptr<Osd> osd_;
   std::unique_ptr<Toasts> toasts_;
+  std::unique_ptr<Settings> settings_;
   std::unique_ptr<WallpaperManager> wallpaper_;
+  std::unordered_map<Surface*, uint64_t> fades_;
   EventLoop::TimerId minute_timer_ = 0, sprite_timer_ = 0;
   int minute_users_ = 0, sprite_users_ = 0;
   int lock_pidfd_ = -1;

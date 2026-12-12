@@ -17,12 +17,20 @@
 #include "modules/launcher.hpp"
 #include "modules/overlays.hpp"
 #include "modules/panel.hpp"
+#include "modules/settings.hpp"
 #include "modules/wallpaper.hpp"
 #ifdef PS_HAVE_RSVG
 #include <librsvg/rsvg.h>
 #endif
 
 namespace ps {
+
+// bar_scale: every bar edge gets thicker/thinner; applied right after each layout load so struts, bars and popups agree.
+static Layout scaled_layout(Layout l, float k) {
+  if (std::fabs(k - 1.f) > 0.01f)
+    for (auto& b : l.bars) b.thickness = std::max(20, int(std::lround(double(b.thickness) * double(k))));
+  return l;
+}
 
 // ---- icons --------------------------------------------------------------------------------------------------------
 static cairo_surface_t* render_svg(const std::string& path, int px) {
@@ -160,8 +168,9 @@ bool Shell::init() {
   }
   theme = load_theme(paths, cfg.theme);
   apply_theme_overrides(theme, cfg);
+  refresh_tokens();
   icons.set_theme(cfg.icon_theme);
-  layout = load_layout(paths, cfg.layout);
+  layout = scaled_layout(load_layout(paths, cfg.layout), cfg.bar_scale);
   text_init(theme.font_ui, font_files(paths));
   sprites.load(paths, theme.sprite_pack);
   notifd.dnd = dnd;
@@ -222,7 +231,39 @@ void Shell::rebuild_ui() {
   bars_ = std::make_unique<BarManager>(*this);
   bars_->build();
   toasts_ = std::make_unique<Toasts>(*this);
+  if (!settings_) settings_ = std::make_unique<Settings>(*this);
+  else settings_->refresh();
   style_changed.emit();
+}
+
+void Shell::refresh_tokens() {
+  ds = make_tokens(theme, cfg);
+  text_set_scale(cfg.font_scale);
+}
+
+// Open/close animation for a floating surface: fade + a few px of slide. With animations off it just snaps.
+void Shell::fade(Surface* s, bool in, std::function<void()> done) {
+  if (!s) {
+    if (done) done();
+    return;
+  }
+  if (auto it = fades_.find(s); it != fades_.end()) anim.cancel(it->second);
+  auto step = [s](bool in_, float t) {
+    float k = in_ ? t : 1.f - t;
+    s->set_fx(k, (1.f - k) * (in_ ? 10.f : 6.f));
+  };
+  fades_[s] = anim.run(ds.dur(in ? ds.dur_base : ds.dur_fast), in ? ease_out_cubic : ease_in_cubic, [step, in](float t) { step(in, t); },
+                       [this, s, done] {
+                         fades_.erase(s);
+                         if (done) done();
+                       });
+}
+
+void Shell::unfade(Surface* s) {
+  if (auto it = fades_.find(s); it != fades_.end()) {
+    anim.cancel(it->second);
+    fades_.erase(it);
+  }
 }
 
 void Shell::reload() {
@@ -230,8 +271,9 @@ void Shell::reload() {
   cfg = load_config(paths);
   theme = load_theme(paths, cfg.theme);
   apply_theme_overrides(theme, cfg);
+  refresh_tokens();
   icons.set_theme(cfg.icon_theme);
-  layout = load_layout(paths, cfg.layout);
+  layout = scaled_layout(load_layout(paths, cfg.layout), cfg.bar_scale);
   text_set_family(theme.font_ui);
   sprites.load(paths, theme.sprite_pack);
   icons.clear();
@@ -239,13 +281,15 @@ void Shell::reload() {
   LOGI("shell", "reloaded (theme=%s layout=%s)", cfg.theme.c_str(), cfg.layout.c_str());
 }
 
+static void mkdir_p(const std::string& dir) {
+  for (size_t i = 1; i <= dir.size(); ++i)
+    if (i == dir.size() || dir[i] == '/') ::mkdir(dir.substr(0, i).c_str(), 0755);
+}
+
 void Shell::save_state() {
-  ::mkdir((paths.user_data).c_str(), 0755);
-  size_t slash = paths.state_file.rfind('/');
-  std::string dir = paths.state_file.substr(0, slash);
-  ::mkdir(dir.substr(0, dir.rfind('/')).c_str(), 0755);
-  ::mkdir(dir.c_str(), 0755);
-  write_file_atomic(paths.state_file, serialize_state(cfg, dnd));
+  mkdir_p(paths.user_data);
+  mkdir_p(paths.state_file.substr(0, paths.state_file.rfind('/')));
+  if (!write_file_atomic(paths.state_file, serialize_state(cfg, dnd))) LOGW("shell", "cannot write %s", paths.state_file.c_str());
 }
 
 // ---- actions ------------------------------------------------------------------------------------------------------
@@ -254,12 +298,15 @@ void Shell::open_launcher() { if (launcher_) launcher_->open(); }
 void Shell::close_launcher() { if (launcher_) launcher_->close(); }
 void Shell::toggle_panel() { if (panel_) panel_->toggle(); }
 void Shell::close_panel() { if (panel_) panel_->close(); }
+void Shell::toggle_settings() { if (settings_) settings_->toggle(); }
+void Shell::open_settings(int page) { if (settings_) settings_->open(page); }
 
 bool Shell::set_theme(const std::string& name) {
   if (paths.find("themes/" + name + ".toml").empty()) return false;
   cfg.theme = name;
   theme = load_theme(paths, name);
   apply_theme_overrides(theme, cfg);
+  refresh_tokens();
   text_set_family(theme.font_ui);
   sprites.load(paths, theme.sprite_pack);
   cfg.wallpaper.clear();  // a theme brings its own wallpaper
@@ -272,14 +319,16 @@ void Shell::settings_changed(const char* gui_key, bool rebuild) {
   if (gui_key) cfg.gui_keys.insert(gui_key);
   theme = load_theme(paths, cfg.theme);
   apply_theme_overrides(theme, cfg);
+  refresh_tokens();
   icons.set_theme(cfg.icon_theme);
+  layout = scaled_layout(load_layout(paths, cfg.layout), cfg.bar_scale);
   save_state();
   if (rebuild) loop.defer([this] { rebuild_ui(); });
 }
 bool Shell::set_layout(const std::string& id) {
   if (paths.find("layouts/" + id + ".toml").empty()) return false;
   cfg.layout = id;
-  layout = load_layout(paths, id);
+  layout = scaled_layout(load_layout(paths, id), cfg.bar_scale);
   save_state();
   loop.defer([this] { rebuild_ui(); });
   return true;
@@ -464,6 +513,9 @@ void Shell::register_ipc() {
   });
   ipc.on("panel.toggle", [this](const Json&) { toggle_panel(); return Json(true); });
   ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
+  ipc.on("settings.toggle", [this](const Json&) { toggle_settings(); return Json(true); });
+  ipc.on("settings.open", [this](const Json& a) { open_settings(int(a["page"].as_int(-1))); return Json(true); });
+  ipc.on("settings.close", [this](const Json&) { if (settings_) settings_->close(); return Json(true); });
   ipc.on("theme.list", [this](const Json&) { return str_list(paths.list_names("themes", ".toml")); });
   ipc.on("theme.set", [this](const Json& a) {
     if (!set_theme(a["name"].as_str())) throw std::runtime_error("unknown theme '" + a["name"].as_str() + "'");
@@ -529,6 +581,7 @@ void Shell::register_ipc() {
   auto find = [this](const std::string& name) -> Surface* {
     if (name == "launcher") return launcher_ ? launcher_->card_surface() : nullptr;
     if (name == "panel") return panel_ ? panel_->surface() : nullptr;
+    if (name == "settings") return settings_ ? settings_->surface() : nullptr;
     if (name == "osd") return osd_ ? osd_->surface() : nullptr;
     if (name == "toast") return toasts_ ? toasts_->surface() : nullptr;
     if (name.rfind("bar:", 0) == 0 && bars_) return bars_->find(name.substr(4));
@@ -536,7 +589,7 @@ void Shell::register_ipc() {
   };
   ipc.on("test.surfaces", [this, find](const Json&) {
     Json o;
-    for (const char* n : {"launcher", "panel", "osd", "toast"})
+    for (const char* n : {"launcher", "panel", "settings", "osd", "toast"})
       if (Surface* s = find(n)) o.set(n, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));
     if (bars_)
       for (Surface* s : bars_->surfaces()) o.set("bar:" + s->spec().ns, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));

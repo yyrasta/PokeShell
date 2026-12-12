@@ -32,6 +32,15 @@ class SysInfo {
   void set_wifi_enabled(bool on);
   Signal net_changed;
 
+  // bluetooth (BlueZ over the system bus; absent => has_bluetooth() false)
+  bool has_bluetooth() const { return bt_ok_; }
+  bool bluetooth_enabled() const { return bt_on_; }
+  const std::string& bluetooth_device() const { return bt_dev_; }  // first connected device (alias)
+  int bluetooth_connected() const { return bt_conn_; }
+  void set_bluetooth_enabled(bool on);
+  void read_bluetooth();
+  Signal bt_changed;
+
   // power profile
   bool has_profiles() const { return !profile_.empty(); }
   const std::string& profile() const { return profile_; }
@@ -54,6 +63,9 @@ class SysInfo {
   NetKind net_ = NetKind::Unknown;
   std::string net_name_, profile_;
   bool wifi_on_ = false, nm_ok_ = false;
+  bool bt_ok_ = false, bt_on_ = false;
+  std::string bt_dev_, bt_path_;
+  int bt_conn_ = 0;
   std::vector<sd_bus_slot*> slots_;
   Fd inotify_;
 };

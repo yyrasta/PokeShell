@@ -57,6 +57,38 @@ n = ipc("launcher.query", text="zzzzqqq")["data"]
 check("launcher: nonsense query -> 0 results, no crash", n == 0)
 ipc("launcher.close")
 
+# --- launcher keyboard navigation (arrows / Tab / Page) must not crash and keep the surface alive ---------------------------
+ipc("launcher.open"); settle(0.5)
+for sym in (0xff53, 0xff54, 0xff51, 0xff52, 0xff09, 0xfe20, 0xff56, 0xff55):   # Right Down Left Up Tab ISO_Left_Tab PgDn PgUp
+    ipc("test.key", surface="launcher", sym=sym)
+settle(0.3)
+check("launcher: arrow/tab/page keys handled, still open", "launcher" in ipc("test.surfaces")["data"])
+ipc("test.key", surface="launcher", sym=0xff1b); settle(0.5)
+check("launcher: closed after Escape (animated)", "launcher" not in ipc("test.surfaces")["data"])
+
+# --- settings app: toggling a module persists to state.toml and hides it ---------------------------------------------------
+ipc("settings.open", page=3); settle(0.6)
+check("settings window opens", "settings" in ipc("test.surfaces")["data"])
+tree = ipc("test.tree", surface="settings")["data"]
+idx = next((i for i, n in enumerate(tree) if n.get("text") == "Clock"), -1)
+check("settings: Modules page lists 'Clock'", idx >= 0)
+if idx >= 0:
+    d = tree[idx]["d"]
+    row = next(n for n in reversed(tree[:idx]) if n["d"] == d - 2)
+    ipc("test.click", surface="settings", x=row["x"] + row["w"] - 30, y=row["y"] + row["h"] / 2); settle(1.0)
+    import re
+    home = re.search(r"HOME=(\S+)", open("/tmp/ps-env.sh").read()).group(1)
+    sp = os.path.join(home, ".local/state/pokeshell/state.toml")
+    state = open(sp).read() if os.path.exists(sp) else ""
+    check("settings: toggle writes hidden_modules to state.toml", "hidden_modules" in state and "clock" in state, state[-200:])
+    check("settings: window survives the UI rebuild", "settings" in ipc("test.surfaces")["data"])
+    tree = ipc("test.tree", surface="settings")["data"]
+    idx = next((i for i, n in enumerate(tree) if n.get("text") == "Clock"), -1)
+    d = tree[idx]["d"]; row = next(n for n in reversed(tree[:idx]) if n["d"] == d - 2)
+    ipc("test.click", surface="settings", x=row["x"] + row["w"] - 30, y=row["y"] + row["h"] / 2); settle(0.8)   # un-hide again
+ipc("settings.close"); settle(0.5)
+check("settings: closes", "settings" not in ipc("test.surfaces")["data"])
+
 # --- notifications over real D-Bus -------------------------------------------------------------------------------------
 subprocess.run(["notify-send", "-a", "itest", "Hello from D-Bus", "<b>bold</b> body"], check=False)
 settle(0.5)
