@@ -65,6 +65,7 @@ struct Config {
   std::string date_format = "%a %d %b";
   std::vector<std::string> dock_pinned;   // desktop ids ("firefox", "foot")
   std::string terminal = "foot";
+  std::string compositor = "auto";  // auto | niri | hyprland
   std::string lock_service = "pokeshell";  // PAM service name
   int idle_lock_s = 0;                     // 0 = off
   std::vector<std::string> launcher_extra_dirs;

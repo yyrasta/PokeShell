@@ -138,7 +138,7 @@ void AppIconW::draw_self(Painter& p) {
 
 // ---- shell --------------------------------------------------------------------------------------------------------
 Shell::Shell(EventLoop& l, Display& d, Paths p)
-    : loop(l), dpy(d), paths(std::move(p)), hypr(l), battery(l), audio(l), notifd(l), sys(l), ipc(l) {}
+    : loop(l), dpy(d), paths(std::move(p)), battery(l), audio(l), notifd(l), sys(l), ipc(l) {}
 Shell::~Shell() {
   bars_.reset();
   launcher_.reset();
@@ -175,7 +175,8 @@ bool Shell::init() {
   sprites.load(paths, theme.sprite_pack);
   notifd.dnd = dnd;
 
-  hypr.connect();
+  comp_ = make_compositor(loop, cfg.compositor);
+  if (!comp_->connect()) LOGW("shell", "no %s IPC found: workspaces/window title/dock are disabled", comp_->name());
   battery.start();
   audio.start();
   notifd.start();
@@ -212,7 +213,7 @@ bool Shell::init() {
   register_ipc();
   if (!ipc.start(ipc_socket_path())) return false;
   rebuild_ui();
-  hypr.reloaded.connect([this] { reload(); });
+  comp().reloaded.connect([this] { reload(); });
   return true;
 }
 
@@ -383,7 +384,7 @@ void Shell::power_action(const std::string& w) {
   if (w == "lock") lock_screen();
   else if (w == "suspend") Apps::spawn_shell("systemctl suspend");
   else if (w == "logout") {
-    if (!hypr.dispatch("exit")) Apps::spawn_shell("loginctl terminate-session \"$XDG_SESSION_ID\"");
+    if (!comp().quit()) Apps::spawn_shell("loginctl terminate-session \"$XDG_SESSION_ID\"");
   } else if (w == "reboot") Apps::spawn_shell("systemctl reboot");
   else if (w == "poweroff") Apps::spawn_shell("systemctl poweroff");
 }
@@ -474,7 +475,10 @@ Json Shell::status() const {
   }
   j.set("outputs", outs);
   j.set("bars", bars_ ? int(bars_->surface_count()) : 0);
-  j.set("hyprland", hypr.available());
+  j.set("compositor", comp().name());
+  j.set("hyprland", std::string(comp().name()) == "hyprland" && comp().available());
+  j.set("niri", std::string(comp().name()) == "niri" && comp().available());
+  j.set("compositor_connected", comp().available());
   j.set("audio", audio.available());
   j.set("battery", battery.present());
   j.set("notifications_daemon", true);

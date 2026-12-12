@@ -106,6 +106,7 @@ std::vector<HyprWorkspace> Hypr::parse_workspaces(const Json& j) {
     w.name = e["name"].as_str();
     w.monitor = e["monitor"].as_str();
     w.windows = e["windows"].as_int();
+    w.native = uint64_t(w.id);
     v.push_back(std::move(w));
   }
   std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.id < b.id; });

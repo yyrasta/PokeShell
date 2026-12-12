@@ -82,7 +82,7 @@ add_library(ps_core STATIC
   core/util.cpp core/json.cpp core/loop.cpp core/config.cpp
   ipc/ipc.cpp
   ui/painter.cpp ui/sprites.cpp ui/widget.cpp ui/display.cpp ui/surface.cpp
-  services/hypr.cpp services/apps.cpp services/battery.cpp services/audio.cpp services/notifd.cpp
+  services/hypr.cpp services/niri.cpp services/compositor.cpp services/apps.cpp services/battery.cpp services/audio.cpp services/notifd.cpp
   services/sysinfo.cpp services/icons.cpp
   modules/shell.cpp modules/bar.cpp modules/launcher.cpp modules/panel.cpp modules/overlays.cpp modules/wallpaper.cpp
   modules/lock.cpp modules/settings.cpp)

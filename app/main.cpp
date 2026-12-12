@@ -13,7 +13,7 @@
 using namespace ps;
 
 static const char* kHelp =
-    "pokeshell - a small native Hyprland shell\n\n"
+    "pokeshell - a small native desktop shell for niri and Hyprland\n\n"
     "  pokeshell                 run the shell (bar, launcher, notifications, control centre, OSD, wallpaper)\n"
     "  pokeshell lock            lock the session now (ext-session-lock-v1 + PAM)\n"
     "  pokeshell ctl <cmd...> [key=value ...]\n"
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
       else loop.quit(0);
     }
   });
-  LOGI("shell", "started: %zu output(s), hyprland=%d", dpy.outputs.size(), shell.hypr.available());
+  LOGI("shell", "started: %zu output(s), compositor=%s connected=%d", dpy.outputs.size(), shell.comp().name(), int(shell.comp().available()));
   std::fputs("READY\n", stdout);
   std::fflush(stdout);
   loop.run();

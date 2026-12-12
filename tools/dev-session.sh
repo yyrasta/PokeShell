@@ -2,9 +2,15 @@
 # Bring up headless sway + fake Hyprland + the shell (test build). Writes env to /tmp/ps-env.sh and prints it.
 cd "$(dirname "$0")/.."
 tools/headless.sh stop >/dev/null 2>&1; tools/headless.sh start > /tmp/ps-env.sh
-echo 'export POKESHELL_DATA='$PWD' HOME=/tmp/ps-home HYPRLAND_INSTANCE_SIGNATURE=fake' >> /tmp/ps-env.sh
+if [ "$FAKE" = niri ]; then
+  echo 'export POKESHELL_DATA='$PWD' HOME=/tmp/ps-home NIRI_SOCKET=/tmp/ps-headless/niri-fake.sock' >> /tmp/ps-env.sh
+else
+  echo 'export POKESHELL_DATA='$PWD' HOME=/tmp/ps-home HYPRLAND_INSTANCE_SIGNATURE=fake' >> /tmp/ps-env.sh
+fi
 source /tmp/ps-env.sh; mkdir -p $HOME
-python3 tools/fake_hyprland.py HEADLESS-1 >/tmp/fakehypr.log 2>&1 &
+pkill -f fake_niri.py; pkill -f fake_hyprland.py; rm -f $XDG_RUNTIME_DIR/niri-fake.log
+if [ "$FAKE" = niri ]; then python3 tools/fake_niri.py HEADLESS-1 >/tmp/fakeniri.log 2>&1 &
+else python3 tools/fake_hyprland.py HEADLESS-1 >/tmp/fakehypr.log 2>&1 & fi
 sleep 0.6
 ${PS_BIN:-build/pokeshell} >/tmp/ps.out 2>&1 &
 echo $! > /tmp/ps.pid

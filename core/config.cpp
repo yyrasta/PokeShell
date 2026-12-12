@@ -85,6 +85,7 @@ bool parse_config(const std::string& src, Config& c, std::string& err) {
     get<std::string>(*g, "theme", c.theme);
     get<std::string>(*g, "layout", c.layout);
     get<std::string>(*g, "terminal", c.terminal);
+    get<std::string>(*g, "compositor", c.compositor);
     get<std::string>(*g, "time_format", c.time_format);
     get<std::string>(*g, "date_format", c.date_format);
     get<std::string>(*g, "lock_service", c.lock_service);

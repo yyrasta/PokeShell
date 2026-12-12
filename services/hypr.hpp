@@ -9,37 +9,31 @@
 #include "core/json.hpp"
 #include "core/loop.hpp"
 #include "core/signal.hpp"
+#include "services/compositor.hpp"
 
 namespace ps {
 
-struct HyprWorkspace {
-  int id = 0;
-  std::string name, monitor;
-  int windows = 0;
-};
-struct HyprClient {
-  std::string address, cls, title;
-  int workspace = 0;
-  bool focused = false;
-};
+using HyprWorkspace = CompWorkspace;
+using HyprClient = CompClient;
 
-class Hypr {
+class Hypr : public Compositor {
  public:
   explicit Hypr(EventLoop& loop) : loop_(loop) {}
-  ~Hypr();
-  bool connect();  // false when HYPRLAND_INSTANCE_SIGNATURE is unset or sockets are missing
-  bool available() const { return events_fd_.get() >= 0; }
+  ~Hypr() override;
+  const char* name() const override { return "hyprland"; }
+  bool connect() override;  // false when HYPRLAND_INSTANCE_SIGNATURE is unset or sockets are missing
+  bool available() const override { return events_fd_.get() >= 0; }
 
-  Signal changed;        // workspaces / active workspace / focus
-  Signal title_changed;  // active window title
-  Signal clients_changed;
-  Signal reloaded;
+  const std::vector<HyprWorkspace>& workspaces() const override { return workspaces_; }
+  int active_workspace(const std::string& monitor = "") const override;
+  const std::string& active_title() const override { return title_; }
+  const std::string& active_class() const override { return class_; }
+  const std::vector<HyprClient>& clients() const override { return clients_; }
 
-  const std::vector<HyprWorkspace>& workspaces() const { return workspaces_; }
-  int active_workspace(const std::string& monitor = "") const;
-  const std::string& active_title() const { return title_; }
-  const std::string& active_class() const { return class_; }
-  const std::vector<HyprClient>& clients() const { return clients_; }
+  bool focus_workspace(const CompWorkspace& w) override { return dispatch("workspace " + std::to_string(w.id)); }
+  bool focus_workspace_number(int n, const std::string&) override { return dispatch("workspace " + std::to_string(n)); }
+  bool focus_client(const std::string& address) override { return dispatch("focuswindow address:" + address); }
+  bool quit() override { return dispatch("exit"); }
 
   bool dispatch(const std::string& cmd);                // e.g. "workspace 3"
   bool request(const std::string& cmd, std::string& out);  // blocking, short; used for refreshes

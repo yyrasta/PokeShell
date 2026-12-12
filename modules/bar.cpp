@@ -82,15 +82,17 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
   bool vertical = c.vertical;
   auto rebuild = [&sh, raw, out, vertical] {
     const Theme& th = sh.theme;
-    int active = sh.hypr.available() ? sh.hypr.active_workspace(out) : 1;
+    int active = sh.comp().available() ? sh.comp().active_workspace(out) : 1;
     std::vector<int> ids;
     std::vector<int> win;
     for (int i = 1; i <= 5; ++i) {
       ids.push_back(i);
       win.push_back(0);
     }
-    for (auto& w : sh.hypr.workspaces()) {
+    const bool per_out = sh.comp().per_output_workspaces();
+    for (auto& w : sh.comp().workspaces()) {
       if (w.id <= 0) continue;
+      if (per_out && !out.empty() && w.monitor != out) continue;
       auto it = std::find(ids.begin(), ids.end(), w.id);
       if (it == ids.end()) {
         ids.push_back(w.id);
@@ -104,7 +106,14 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
       int id = ids[i];
       auto b = std::make_unique<Button>(true, 0);
       bool is_active = id == active, occupied = win[i] > 0;
-      b->on_click = [&sh, id] { sh.hypr.dispatch("workspace " + std::to_string(id)); };
+      b->on_click = [&sh, id, out] {
+        for (auto& w : sh.comp().workspaces())
+          if (w.id == id && (!sh.comp().per_output_workspaces() || w.monitor == out)) {
+            sh.comp().focus_workspace(w);
+            return;
+          }
+        sh.comp().focus_workspace_number(id, out);
+      };
       if (pills) {
         // Noctalia-style indicator: the active workspace is a stretched accent pill, occupied ones a tonal disc with
         // the number, empty ones a small dot. Same click target size for all, so the bar never jitters.
@@ -166,7 +175,7 @@ std::unique_ptr<Widget> mod_workspaces(ModuleCtx& c) {
     raw->invalidate();
   };
   rebuild();
-  c.conns.add(sh.hypr.changed, rebuild);
+  c.conns.add(sh.comp().changed, rebuild);
   return box;
 }
 
@@ -230,9 +239,9 @@ std::unique_ptr<Widget> mod_title(ModuleCtx& c) {
   auto lbl = std::make_unique<Label>("", kText, sh.theme.text_dim);
   lbl->max_w = 280;
   Label* raw = lbl.get();
-  auto upd = [&sh, raw] { raw->set_text(sh.hypr.active_title()); };
+  auto upd = [&sh, raw] { raw->set_text(sh.comp().active_title()); };
   upd();
-  c.conns.add(sh.hypr.title_changed, upd);
+  c.conns.add(sh.comp().title_changed, upd);
   if (c.vertical) lbl->visible = false;
   return lbl;
 }
@@ -372,11 +381,11 @@ std::unique_ptr<Widget> mod_sprite(ModuleCtx& c) {
   SpriteW* raw = w.get();
   std::string out = c.output;
   auto upd = [&sh, raw, out] {
-    int ws = sh.hypr.available() ? sh.hypr.active_workspace(out) : 1;
+    int ws = sh.comp().available() ? sh.comp().active_workspace(out) : 1;
     raw->set(sh.sprites.get(size_t(std::max(0, ws - 1))), sh.sprite_frame);
   };
   upd();
-  c.conns.add(sh.hypr.changed, upd);
+  c.conns.add(sh.comp().changed, upd);
   c.conns.add(sh.sprite_tick, upd);
   sh.need_sprite_anim(true);
   struct Guard {
@@ -403,17 +412,17 @@ std::unique_ptr<Widget> mod_dock(ModuleCtx& c) {
     if (sh.apps.list().empty()) sh.apps.reload(sh.cfg.launcher_extra_dirs);
     struct Item { std::string key; const AppEntry* app; std::string cls; bool running; std::string addr; };
     std::vector<Item> items;
-    auto running = [&](const std::string& cls) -> const HyprClient* {
-      for (auto& cl : sh.hypr.clients())
+    auto running = [&](const std::string& cls) -> const CompClient* {
+      for (auto& cl : sh.comp().clients())
         if (lower(cl.cls) == lower(cls)) return &cl;
       return nullptr;
     };
     for (auto& pin : sh.cfg.dock_pinned) {
       const AppEntry* a = sh.apps.find(pin);
-      const HyprClient* rc = running(a ? (a->id) : pin);
+      const CompClient* rc = running(a ? (a->id) : pin);
       items.push_back({pin, a, pin, rc != nullptr, rc ? rc->address : ""});
     }
-    for (auto& cl : sh.hypr.clients()) {
+    for (auto& cl : sh.comp().clients()) {
       bool listed = false;
       for (auto& it : items)
         if (lower(it.cls) == lower(cl.cls) || (it.app && lower(it.app->id) == lower(cl.cls))) listed = true;
@@ -441,7 +450,7 @@ std::unique_ptr<Widget> mod_dock(ModuleCtx& c) {
       const AppEntry* app = it.app;
       bool is_running = it.running;
       b->on_click = [&sh, addr, app, is_running, key] {
-        if (is_running && !addr.empty()) sh.hypr.dispatch("focuswindow address:" + addr);
+        if (is_running && !addr.empty()) sh.comp().focus_client(addr);
         else if (app) {
           Apps::launch(*app, sh.cfg.terminal);
           sh.apps.bump_usage(app->id);
@@ -453,7 +462,7 @@ std::unique_ptr<Widget> mod_dock(ModuleCtx& c) {
     raw->invalidate();
   };
   rebuild();
-  c.conns.add(sh.hypr.clients_changed, rebuild);
+  c.conns.add(sh.comp().clients_changed, rebuild);
   return box;
 }
 

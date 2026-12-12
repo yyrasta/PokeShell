@@ -209,6 +209,20 @@ hl.bind("SUPER + I",     hl.dsp.exec_cmd("pokeshell ctl settings toggle"))
 
 Also set `allow_session_lock_restore = true` in the `misc` section (already in the bundled file). It lets you recover if the lock process ever dies.
 
+### Use it on niri
+
+PokeShell talks niri's IPC directly (`$NIRI_SOCKET`), auto-detected; force with `compositor = "niri"` under `[general]` in `config.toml`. Add to `~/.config/niri/config.kdl`:
+
+```kdl
+spawn-at-startup "pokeshell"
+binds {
+    Mod+Space { spawn "pokeshell" "ctl" "launcher" "toggle"; }
+    Mod+I     { spawn "pokeshell" "ctl" "settings" "toggle"; }
+}
+```
+
+Workspaces on niri are per monitor (dynamic), so each bar shows its own monitor's workspaces. Verified against a fake IPC server only, not yet a real niri session.
+
 ## 🎛️ Using PokeShell
 
 ### Default keys (bundled config)

@@ -11,7 +11,9 @@ for line in open("/tmp/ps-env.sh"):
             env[k] = v.strip("'")
 os.environ.update(env)
 sock = f"{env['XDG_RUNTIME_DIR']}/pokeshell/{env['WAYLAND_DISPLAY']}.sock"
+NIRI = "NIRI_SOCKET=" in open("/tmp/ps-env.sh").read()
 hypr_log = f"{env['XDG_RUNTIME_DIR']}/hypr/fake/requests.log"
+niri_log = f"{env['XDG_RUNTIME_DIR']}/niri-fake.log"
 fails = 0
 
 def ipc(cmd, **args):
@@ -29,7 +31,7 @@ def check(name, cond, extra=""):
 def settle(t=0.35): time.sleep(t)
 
 st = ipc("status")["data"]
-check("status: 3 island bars, hyprland connected", st["bars"] == 3 and st["hyprland"] is True, st)
+check("status: 3 island bars, compositor connected", st["bars"] == 3 and st["compositor_connected"] is True and st["compositor"] == ("niri" if NIRI else "hyprland"), st)
 check("status: output 1366x768", st["outputs"][0]["width"] == 1366)
 
 # --- workspace click -> Hyprland dispatch ------------------------------------------------------------------------------
@@ -40,7 +42,10 @@ if len(buttons) >= 3:
     b = buttons[2]
     ipc("test.click", surface="bar:island-left", x=b["x"] + b["w"] / 2, y=b["y"] + b["h"] / 2)
     settle()
-    check("click ws3 sends 'dispatch workspace 3'", "dispatch workspace 3" in open(hypr_log).read())
+    if NIRI:
+        check("niri: click ws3 sends FocusWorkspace Id 13", '"FocusWorkspace"' in open(niri_log).read() and '"Id": 13' in open(niri_log).read(), open(niri_log).read()[-200:])
+    else:
+        check("click ws3 sends 'dispatch workspace 3'", "dispatch workspace 3" in open(hypr_log).read())
     tree2 = ipc("test.tree", surface="bar:island-left")["data"]
     check("bar re-laid out after workspace event (still 5 buttons)", len([n for n in tree2 if n.get("button")]) >= 5)
 

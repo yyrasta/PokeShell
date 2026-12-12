@@ -15,7 +15,7 @@
 #include "ui/design.hpp"
 #include "services/audio.hpp"
 #include "services/battery.hpp"
-#include "services/hypr.hpp"
+#include "services/compositor.hpp"
 #include "services/notifd.hpp"
 #include "services/sysinfo.hpp"
 #include "ui/display.hpp"
@@ -65,7 +65,7 @@ class Shell {
   IconCache icons;
   Tokens ds;
   Animator anim{loop};
-  Hypr hypr;
+  std::unique_ptr<Compositor> comp_;
   Battery battery;
   Audio audio;
   NotifD notifd;
@@ -92,6 +92,7 @@ class Shell {
   void refresh_tokens();
   // fade/slide a floating surface in or out; `done` runs when finished (use it to destroy the surface after fading out)
   void fade(Surface* s, bool in, std::function<void()> done = {});
+  Compositor& comp() const { return *comp_; }
   void unfade(Surface* s);  // cancel a running fade (call before destroying a surface that may be fading)
   void settings_changed(const char* gui_key, bool rebuild = true);
   bool set_layout(const std::string& id);

@@ -17,6 +17,7 @@
 #include "services/apps.hpp"
 #include "services/battery.hpp"
 #include "services/hypr.hpp"
+#include "services/niri.hpp"
 #include "services/notifd.hpp"
 
 using namespace ps;
@@ -315,4 +316,35 @@ TEST_CASE("apps: launcher categories come from XDG Categories") {
   CHECK(Apps::category_of(a) == "Games");
   a.categories = "";
   CHECK(Apps::category_of(a) == "Other");
+}
+
+TEST_CASE("niri: event stream state machine") {
+  EventLoop loop;
+  Niri n(loop);
+  n.enable_test_mode();
+  n.handle_event_line(R"({"WorkspacesChanged":{"workspaces":[
+    {"id":11,"idx":1,"name":null,"output":"A","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":5},
+    {"id":12,"idx":2,"name":null,"output":"A","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null},
+    {"id":21,"idx":1,"name":null,"output":"B","is_urgent":false,"is_active":true,"is_focused":false,"active_window_id":null}]}})");
+  n.handle_event_line(R"({"WindowsChanged":{"windows":[
+    {"id":5,"title":"term","app_id":"foot","workspace_id":11,"is_focused":true},
+    {"id":6,"title":"web","app_id":"firefox","workspace_id":12,"is_focused":false}]}})");
+  REQUIRE(n.workspaces().size() == 3);
+  CHECK(n.per_output_workspaces());
+  CHECK(n.active_title() == "term");
+  CHECK(n.active_class() == "foot");
+  CHECK(n.active_workspace("A") == 1);
+  CHECK(n.active_workspace("B") == 1);
+  CHECK(n.clients().size() == 2);
+  n.handle_event_line(R"({"WorkspaceActivated":{"id":12,"focused":true}})");
+  CHECK(n.active_workspace("A") == 2);
+  n.handle_event_line(R"({"WindowFocusChanged":{"id":6}})");
+  CHECK(n.active_title() == "web");
+  n.handle_event_line(R"({"WindowClosed":{"id":6}})");
+  CHECK(n.clients().size() == 1);
+  n.handle_event_line(R"({"WindowFocusChanged":{"id":null}})");
+  CHECK(n.active_title().empty());
+  n.handle_event_line("not json");           // must not throw
+  n.handle_event_line(R"({"SomethingNew":{}})");  // unknown events ignored
+  CHECK(n.workspaces().size() == 3);
 }
