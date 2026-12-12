@@ -8,8 +8,8 @@
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-b4befe?style=for-the-badge&labelColor=1e1e2e)](#architecture-short)
 [![Wayland](https://img.shields.io/badge/Wayland-layer--shell-cba6f7?style=for-the-badge&labelColor=1e1e2e)](#architecture-short)
 [![License](https://img.shields.io/badge/license-MIT-a6e3a1?style=for-the-badge&labelColor=1e1e2e)](LICENSE)
-[![Idle](https://img.shields.io/badge/idle_wakeups-0-f9e2af?style=for-the-badge&labelColor=1e1e2e)](#performance-and-honest-status)
-[![RAM](https://img.shields.io/badge/RAM-~29_MB-f38ba8?style=for-the-badge&labelColor=1e1e2e)](#performance-and-honest-status)
+[![Idle](https://img.shields.io/badge/idle_wakeups-0-f9e2af?style=for-the-badge&labelColor=1e1e2e)](#-performance-and-honest-status)
+[![RAM](https://img.shields.io/badge/RAM-~29_MB-f38ba8?style=for-the-badge&labelColor=1e1e2e)](#-performance-and-honest-status)
 
 **Bar · Launcher · Control Center · Notifications · OSD · Lock Screen · Wallpapers · Settings app**
 
@@ -89,7 +89,7 @@ cd PokeShell
 
 `install.sh` detects Fedora, openSUSE, Arch and Debian/Ubuntu families, installs the build dependencies, builds, installs to `/usr/local`, and drops a **separate** Hyprland config at `~/.config/hypr/hyprland-pokeshell.lua`. It never edits your existing Hyprland files.
 
-Then start it (see [Run it](#run-it)):
+Then start it (see [Run it](#️-run-it)):
 
 ```bash
 Hyprland -c ~/.config/hypr/hyprland-pokeshell.lua
@@ -283,7 +283,7 @@ Click a problem to see the fix.
 <details>
 <summary>❓ Build fails: `Package 'xyz' not found`</summary>
 
-A dev package is missing. Install the matching line from [Install per distro](#install-per-distro), then `rm -rf build` and retry.
+A dev package is missing. Install the matching line from [Install per distro](#-install-per-distro), then `rm -rf build` and retry.
 
 </details>
 
