@@ -38,8 +38,8 @@ const std::vector<NiriField>& niri_schema() {
       {"anim_slowdown", "Animations", "Animation slowdown", K::Float, "1.0", 0.1, 5.0, "", "1.0 = normal, 2.0 = half speed"},
       {"repeat_delay", "Keyboard", "Key repeat delay (ms)", K::Int, "600", 100, 2000, "", ""},
       {"repeat_rate", "Keyboard", "Key repeat rate (/s)", K::Int, "25", 1, 100, "", ""},
-      {"tap", "Touchpad", "Tap to click", K::Bool, "false", 0, 0, "", "can only turn ON, not override your config.kdl"},
-      {"natural_scroll", "Touchpad", "Natural scrolling", K::Bool, "false", 0, 0, "", "same limitation as tap"},
+      {"tap", "Touchpad", "Tap to click", K::Bool, "false", 0, 0, "", "touching any touchpad option replaces your whole touchpad block in config.kdl; flags can only be turned on here"},
+      {"natural_scroll", "Touchpad", "Natural scrolling", K::Bool, "false", 0, 0, "", "same as above"},
       {"dwt", "Touchpad", "Disable while typing", K::Bool, "false", 0, 0, "", ""},
       {"touch_accel", "Touchpad", "Touchpad speed", K::Float, "0.0", -1, 1, "", ""},
       {"mouse_accel", "Mouse", "Mouse speed", K::Float, "0.0", -1, 1, "", ""},
@@ -125,12 +125,23 @@ std::string num(const std::string& v) {  // normalise "1.50" -> "1.5", ints stay
 }
 }  // namespace
 
+// Only keys present in `in` are written. Everything else is left to the user's own config.kdl: niri merges most
+// sections property by property, so untouched settings keep whatever the user wrote. (Pointing-device sections and
+// `struts` are replaced as a whole by niri, so those blocks are emitted complete when any of their keys is set.)
 std::string niri_render(const NiriValues& in) {
-  NiriValues v = niri_defaults();
-  for (auto& [k, val] : in) {
+  NiriValues v;  // explicit, validated values only
+  for (auto& [k, val] : in)
     for (auto& f : niri_schema())
       if (k == f.key && niri_check_value(f, val).empty()) v[k] = val;
-  }
+  NiriValues d = niri_defaults();
+  auto has = [&](const char* k) { return v.count(k) > 0; };
+  auto get = [&](const char* k) { return has(k) ? v[k] : d[k]; };
+  auto on = [&](const char* k) { return get(k) == "true"; };
+  auto any = [&](std::initializer_list<const char*> ks) {
+    for (auto* k : ks)
+      if (has(k)) return true;
+    return false;
+  };
   std::map<std::string, std::map<std::string, std::string>> outs;  // output -> field -> value
   for (auto& [k, val] : in) {
     std::string why;
@@ -139,40 +150,73 @@ std::string niri_render(const NiriValues& in) {
       outs[k.substr(4, dot - 4)][k.substr(dot + 1)] = val;
     }
   }
-  auto b = [&](const char* k) { return v[k] == "true"; };
-  std::string o = "// Managed by PokeShell. Edit through the Settings app, or add your own overrides AFTER the include in config.kdl.\n";
-  o += "// The `ps:` lines are the source of truth for the Settings app; the KDL below is generated from them.\n";
-  for (auto& f : niri_schema()) o += std::string("// ps:") + f.key + "=" + v[f.key] + "\n";
+  std::string o = "// Managed by PokeShell. Only settings you changed in the Settings app are written here.\n";
+  o += "// Everything else comes from your own config.kdl. Put your overrides AFTER the include line.\n";
+  for (auto& f : niri_schema())
+    if (has(f.key)) o += std::string("// ps:") + f.key + "=" + v[f.key] + "\n";
   for (auto& [name, fields] : outs)
     for (auto& [fld, val] : fields) o += "// ps:out." + name + "." + fld + "=" + val + "\n";
-  o += "\nlayout {\n";
-  o += "    gaps " + num(v["gaps"]) + "\n";
-  o += "    center-focused-column \"" + v["center_focused"] + "\"\n";
-  o += "    default-column-width { proportion " + num(v["column_width"]) + "; }\n";
-  o += "    struts {\n        left " + num(v["strut_left"]) + "\n        right " + num(v["strut_right"]) + "\n        top " + num(v["strut_top"]) +
-       "\n        bottom " + num(v["strut_bottom"]) + "\n    }\n";
-  if (b("ring_on"))
-    o += "    focus-ring {\n        width " + num(v["ring_width"]) + "\n        active-color \"" + v["ring_active"] + "\"\n        inactive-color \"" +
-         v["ring_inactive"] + "\"\n    }\n";
-  else o += "    focus-ring { off; }\n";
-  if (b("border_on")) o += "    border {\n        width " + num(v["border_width"]) + "\n    }\n";
-  else o += "    border { off; }\n";
-  o += "}\n\n";
-  if (b("no_csd")) o += "prefer-no-csd\n\n";
-  if (b("skip_hotkey_overlay")) o += "hotkey-overlay {\n    skip-at-startup\n}\n\n";
-  o += "animations {\n";
-  if (b("anim_off")) o += "    off\n";
-  else o += "    slowdown " + num(v["anim_slowdown"]) + "\n";
-  o += "}\n\ninput {\n    keyboard {\n        repeat-delay " + num(v["repeat_delay"]) + "\n        repeat-rate " + num(v["repeat_rate"]) + "\n    }\n";
-  o += "    touchpad {\n";
-  if (b("tap")) o += "        tap\n";
-  if (b("natural_scroll")) o += "        natural-scroll\n";
-  if (b("dwt")) o += "        dwt\n";
-  o += "        accel-speed " + num(v["touch_accel"]) + "\n    }\n";
-  o += "    mouse {\n        accel-speed " + num(v["mouse_accel"]) + "\n    }\n";
-  if (b("focus_follows_mouse")) o += "    focus-follows-mouse\n";
-  if (b("warp_mouse")) o += "    warp-mouse-to-focus\n";
-  o += "}\n";
+
+  const bool ring = any({"ring_on", "ring_width", "ring_active", "ring_inactive"});
+  const bool border = any({"border_on", "border_width"});
+  const bool struts = any({"strut_left", "strut_right", "strut_top", "strut_bottom"});
+  if (any({"gaps", "center_focused", "column_width"}) || ring || border || struts) {
+    o += "\nlayout {\n";
+    if (has("gaps")) o += "    gaps " + num(v["gaps"]) + "\n";
+    if (has("center_focused")) o += "    center-focused-column \"" + v["center_focused"] + "\"\n";
+    if (has("column_width")) o += "    default-column-width { proportion " + num(v["column_width"]) + "; }\n";
+    if (struts)
+      o += "    struts {\n        left " + num(get("strut_left")) + "\n        right " + num(get("strut_right")) + "\n        top " + num(get("strut_top")) +
+           "\n        bottom " + num(get("strut_bottom")) + "\n    }\n";
+    if (ring) {
+      o += "    focus-ring {\n";
+      if (has("ring_on")) o += on("ring_on") ? "        on\n" : "        off\n";
+      if (has("ring_width")) o += "        width " + num(v["ring_width"]) + "\n";
+      if (has("ring_active")) o += "        active-color \"" + v["ring_active"] + "\"\n";
+      if (has("ring_inactive")) o += "        inactive-color \"" + v["ring_inactive"] + "\"\n";
+      o += "    }\n";
+    }
+    if (border) {
+      o += "    border {\n";
+      if (has("border_on")) o += on("border_on") ? "        on\n" : "        off\n";
+      if (has("border_width")) o += "        width " + num(v["border_width"]) + "\n";
+      o += "    }\n";
+    }
+    o += "}\n";
+  }
+  if (has("no_csd")) o += std::string("\nprefer-no-csd") + (on("no_csd") ? "" : " false") + "\n";
+  if (has("skip_hotkey_overlay") && on("skip_hotkey_overlay")) o += "\nhotkey-overlay {\n    skip-at-startup\n}\n";
+  if (any({"anim_off", "anim_slowdown"})) {
+    o += "\nanimations {\n";
+    if (has("anim_off") && on("anim_off")) o += "    off\n";
+    else if (has("anim_slowdown")) o += "    slowdown " + num(v["anim_slowdown"]) + "\n";
+    o += "}\n";
+  }
+  const bool kbd = any({"repeat_delay", "repeat_rate"});
+  const bool tp = any({"tap", "natural_scroll", "dwt", "touch_accel"});
+  const bool mouse = has("mouse_accel");
+  const bool misc = (has("focus_follows_mouse") && on("focus_follows_mouse")) || (has("warp_mouse") && on("warp_mouse"));
+  if (kbd || tp || mouse || misc) {
+    o += "\ninput {\n";
+    if (kbd) {
+      o += "    keyboard {\n";
+      if (has("repeat_delay")) o += "        repeat-delay " + num(v["repeat_delay"]) + "\n";
+      if (has("repeat_rate")) o += "        repeat-rate " + num(v["repeat_rate"]) + "\n";
+      o += "    }\n";
+    }
+    if (tp) {  // niri replaces the whole touchpad block, so this one lists every flag the user turned on
+      o += "    touchpad {\n";
+      if (on("tap") && has("tap")) o += "        tap\n";
+      if (on("natural_scroll") && has("natural_scroll")) o += "        natural-scroll\n";
+      if (on("dwt") && has("dwt")) o += "        dwt\n";
+      if (has("touch_accel")) o += "        accel-speed " + num(v["touch_accel"]) + "\n";
+      o += "    }\n";
+    }
+    if (mouse) o += "    mouse {\n        accel-speed " + num(v["mouse_accel"]) + "\n    }\n";
+    if (has("focus_follows_mouse") && on("focus_follows_mouse")) o += "    focus-follows-mouse\n";
+    if (has("warp_mouse") && on("warp_mouse")) o += "    warp-mouse-to-focus\n";
+    o += "}\n";
+  }
   for (auto& [name, fields] : outs) {
     o += "\noutput \"" + name + "\" {\n";
     if (fields.count("mode")) o += "    mode \"" + fields["mode"] + "\"\n";
@@ -211,12 +255,27 @@ static bool exists(const std::string& p) {
   return ::stat(p.c_str(), &st) == 0;
 }
 
+NiriValues NiriConfigStore::load_explicit() const {
+  std::string t;
+  if (read_file(managed_path(), t)) return niri_parse(t);
+  return {};
+}
+
 NiriValues NiriConfigStore::load() const {
   NiriValues v = niri_defaults();
-  std::string t;
-  if (read_file(managed_path(), t))
-    for (auto& [k, val] : niri_parse(t)) v[k] = val;
+  for (auto& [k, val] : load_explicit()) v[k] = val;
   return v;
+}
+
+NiriApplyResult NiriConfigStore::reset_all() {
+  NiriValues unset;
+  for (auto& [k, val] : load_explicit()) unset[k] = "";
+  if (unset.empty()) {
+    NiriApplyResult r;
+    r.ok = true;
+    return r;
+  }
+  return apply(unset);
 }
 
 int NiriConfigStore::validate_file(const std::string& path, std::string& err) const {
@@ -284,8 +343,12 @@ std::vector<std::string> NiriConfigStore::backups() const {
 
 NiriApplyResult NiriConfigStore::apply(const NiriValues& in) {
   NiriApplyResult r;
-  NiriValues v = load();
+  NiriValues v = load_explicit();
   for (auto& [k, val] : in) {
+    if (val.empty()) {  // empty value = forget this override, back to whatever config.kdl says
+      v.erase(k);
+      continue;
+    }
     const NiriField* f = nullptr;
     for (auto& x : niri_schema())
       if (k == x.key) f = &x;
@@ -408,6 +471,10 @@ bool NiriConfigStore::enable_include(std::string* err) {
   std::string t;
   if (!read_file(main_path(), t)) {
     if (err) *err = "config.kdl not found at " + main_path();
+    return false;
+  }
+  if (!exists(managed_path()) && !write_file_atomic(managed_path(), niri_render({}))) {
+    if (err) *err = "cannot create " + managed_path();
     return false;
   }
   if (stamp_backup(main_path(), "config").empty()) {

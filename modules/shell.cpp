@@ -596,6 +596,11 @@ void Shell::register_ipc() {
     out.set("include", niricfg->include_state() == NiriConfigStore::Include::Present ? "present" : "missing");
     return out;
   });
+  ipc.on("niri.reset", [this](const Json&) {
+    auto r = niricfg->reset_all();
+    if (!r.ok) throw std::runtime_error(r.error);
+    return Json(true);
+  });
   ipc.on("niri.backups", [this](const Json&) { return str_list(niricfg->backups()); });
   ipc.on("niri.restore", [this](const Json& a) {
     std::string err;

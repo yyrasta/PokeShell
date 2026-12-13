@@ -351,11 +351,18 @@ TEST_CASE("niri: event stream state machine") {
 }
 
 TEST_CASE("niricfg: schema, render and parse round trip") {
-  auto d = niri_defaults();
-  auto text = niri_render(d);
-  CHECK(text.find("gaps 16") != std::string::npos);
-  CHECK(text.find("focus-ring {") != std::string::npos);
-  CHECK(text.find("prefer-no-csd") == std::string::npos);
+  // nothing set -> nothing written: the user's config.kdl stays in charge
+  auto empty = niri_render({});
+  CHECK(empty.find("layout") == std::string::npos);
+  CHECK(empty.find("input") == std::string::npos);
+  CHECK(empty.find("animations") == std::string::npos);
+  // only touched keys appear
+  auto one = niri_render({{"gaps", "12"}});
+  CHECK(one.find("gaps 12") != std::string::npos);
+  CHECK(one.find("focus-ring") == std::string::npos);
+  CHECK(one.find("touchpad") == std::string::npos);
+  CHECK(niri_render({{"no_csd", "false"}}).find("prefer-no-csd false") != std::string::npos);
+  NiriValues d;
   d["gaps"] = "24";
   d["no_csd"] = "true";
   d["ring_on"] = "false";
@@ -363,7 +370,8 @@ TEST_CASE("niricfg: schema, render and parse round trip") {
   auto t2 = niri_render(d);
   CHECK(t2.find("gaps 24") != std::string::npos);
   CHECK(t2.find("prefer-no-csd") != std::string::npos);
-  CHECK(t2.find("focus-ring { off; }") != std::string::npos);
+  CHECK(t2.find("focus-ring {") != std::string::npos);
+  CHECK(t2.find("        off\n") != std::string::npos);
   auto back = niri_parse(t2);
   CHECK(back["gaps"] == "24");
   CHECK(back["ring_active"] == "#ff8800");
@@ -429,6 +437,12 @@ TEST_CASE("niricfg: apply / validate / backup / rollback / restore / include") {
   std::string again;
   read_file(cfg + "/config.kdl", again);
   CHECK(again == after);
+  // 8) only touched keys persist; reset_all forgets them
+  CHECK(st.load_explicit().count("gaps") == 1);
+  CHECK(st.load_explicit().count("ring_width") == 0);
+  CHECK(st.reset_all().ok);
+  CHECK(st.load_explicit().empty());
+  CHECK(st.load()["gaps"] == "16");
   std::string rm = "rm -rf " + root;
   (void)!system(rm.c_str());
 }

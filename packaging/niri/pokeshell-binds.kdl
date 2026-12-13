@@ -1,0 +1,24 @@
+// PokeShell for niri: autostart + keybinds.
+// Put `include "pokeshell-binds.kdl"` at the END of ~/.config/niri/config.kdl (niri >= 25.11).
+// Includes act as if written at the include line, and binds merge by key, so these win over any default bind
+// with the same keys. Remove a line here to get your old bind back.
+
+spawn-at-startup "pokeshell"
+
+binds {
+    Mod+Space hotkey-overlay-title="PokeShell: launcher" { spawn "pokeshell" "ctl" "launcher" "toggle"; }
+    Mod+A     hotkey-overlay-title="PokeShell: control center" { spawn "pokeshell" "ctl" "panel" "toggle"; }
+    Mod+I     hotkey-overlay-title="PokeShell: settings" { spawn "pokeshell" "ctl" "settings" "toggle"; }
+    Mod+N     hotkey-overlay-title="PokeShell: do not disturb" { spawn "pokeshell" "ctl" "dnd" "toggle"; }
+    Mod+Shift+W hotkey-overlay-title="PokeShell: next wallpaper" { spawn "pokeshell" "ctl" "wallpaper" "next"; }
+    Super+Alt+L hotkey-overlay-title="PokeShell: lock" { spawn "pokeshell" "ctl" "lock"; }
+
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "pokeshell" "ctl" "volume" "up"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "pokeshell" "ctl" "volume" "down"; }
+    XF86AudioMute        allow-when-locked=true { spawn "pokeshell" "ctl" "volume" "mute"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn "pokeshell" "ctl" "brightness" "up"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "pokeshell" "ctl" "brightness" "down"; }
+    XF86AudioPlay allow-when-locked=true { spawn "pokeshell" "ctl" "media" "playpause"; }
+    XF86AudioNext allow-when-locked=true { spawn "pokeshell" "ctl" "media" "next"; }
+    XF86AudioPrev allow-when-locked=true { spawn "pokeshell" "ctl" "media" "previous"; }
+}

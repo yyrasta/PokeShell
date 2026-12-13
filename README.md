@@ -221,17 +221,23 @@ Also set `allow_session_lock_restore = true` in the `misc` section (already in t
 
 ### Use it on niri
 
-PokeShell talks niri's IPC directly (`$NIRI_SOCKET`), auto-detected; force with `compositor = "niri"` under `[general]` in `config.toml`. Add to `~/.config/niri/config.kdl`:
+PokeShell talks niri's IPC directly (`$NIRI_SOCKET`, auto-detected; force with `compositor = "niri"` under `[general]`).
 
-```kdl
-spawn-at-startup "pokeshell"
-binds {
-    Mod+Space { spawn "pokeshell" "ctl" "launcher" "toggle"; }
-    Mod+I     { spawn "pokeshell" "ctl" "settings" "toggle"; }
-}
+```bash
+./install.sh                          # build + install (Fedora/Arch/openSUSE/Debian)
+packaging/niri/install-niri.sh        # copies pokeshell-binds.kdl, checks it with `niri validate`, edits nothing
 ```
 
-Workspaces on niri are per monitor (dynamic), so each bar shows its own monitor's workspaces. Verified against a fake IPC server only, not yet a real niri session.
+Then add ONE line as the **last** line of `~/.config/niri/config.kdl` (niri 25.11+, includes act where written, binds merge by key):
+
+```kdl
+include "pokeshell-binds.kdl"
+```
+
+That gives autostart plus `Mod+Space` launcher, `Mod+A` control center, `Mod+I` settings, `Mod+N` DND, `Super+Alt+L` lock and the volume/brightness/media keys.
+
+Settings written by the app (Layout / Input / Windows / Displays pages) go to `~/.config/niri/pokeshell.kdl`: only what you changed, validated with `niri validate`, backed up, rolled back if niri rejects the reload. Settings -> Backups has "Enable" (adds `include "pokeshell.kdl"` to config.kdl after backing it up) and "Reset all".
+Workspaces on niri are per monitor, so each bar shows its own monitor's workspaces. Developed against a fake niri IPC server and fake validator, so report anything odd on a real session.
 
 ## 🎛️ Using PokeShell
 

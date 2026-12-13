@@ -540,7 +540,7 @@ std::unique_ptr<Box> Settings::build_root() {
         add(std::make_unique<Label>(lower(g), ds.caption, th.text_dim));
         add(niri_grid(fs, vals));
       }
-      auto note = std::make_unique<Label>("Changes go to ~/.config/niri/pokeshell.kdl after `niri validate`; niri live-reloads, and a rejected reload is rolled back.", ds.caption, th.text_dim);
+      auto note = std::make_unique<Label>("Values shown are PokeShell defaults. Only what you change is written to pokeshell.kdl, everything else stays as in your config.kdl. Checked with `niri validate`; a rejected reload is rolled back.", ds.caption, th.text_dim);
       note->max_w = 640;
       add(std::move(note));
     }
@@ -633,6 +633,12 @@ std::unique_ptr<Box> Settings::build_root() {
           niri_msg_ = niri_err_ ? err : "Include line added (config.kdl backed up first)";
           sh_.loop.defer([this] { refresh(); });
         })));
+      add(setting_row(c, "Reset overrides", "Forget everything changed here; your config.kdl decides again", mkbtn("Reset all", [this, &sh] {
+        auto r = sh.niricfg->reset_all();
+        niri_err_ = !r.ok;
+        niri_msg_ = r.ok ? "All PokeShell overrides removed" : r.error;
+        sh_.loop.defer([this] { refresh(); });
+      })));
       auto names = sh.niricfg->backups();
       int shown = 0;
       for (auto& n : names) {

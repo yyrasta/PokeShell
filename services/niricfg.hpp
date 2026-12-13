@@ -51,7 +51,9 @@ class NiriConfigStore {
 
   std::string managed_path() const { return cfg_dir_ + "/pokeshell.kdl"; }
   std::string main_path() const { return cfg_dir_ + "/config.kdl"; }
-  NiriValues load() const;  // defaults overlaid by whatever the managed file says
+  NiriValues load() const;           // defaults overlaid by the explicit values (what the UI shows)
+  NiriValues load_explicit() const;  // only what the user changed through PokeShell
+  NiriApplyResult reset_all();       // forget every override: config.kdl is back in charge
   NiriApplyResult apply(const NiriValues& v);
   bool pending() const { return pending_; }
   void confirm() { pending_ = false; }          // niri accepted the reload
