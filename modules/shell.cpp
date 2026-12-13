@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "modules/shell.hpp"
+#include "core/scale.hpp"
 #include "services/niri.hpp"
 
 #include <dirent.h>
@@ -262,6 +263,22 @@ void Shell::rebuild_ui() {
 void Shell::refresh_tokens() {
   ds = make_tokens(theme, cfg);
   text_set_scale(cfg.font_scale);
+  // Responsive limits: whatever the size settings say, shell windows must fit the smallest connected output.
+  int w = 0, h = 0;
+  for (auto& o : dpy.outputs) {
+    if (o->logical_w() <= 0 || o->px_h <= 0) continue;
+    const int lh = o->scale > 0 ? o->px_h / o->scale : o->px_h;
+    w = w ? std::min(w, o->logical_w()) : o->logical_w();
+    h = h ? std::min(h, lh) : lh;
+  }
+  if (w > 0 && h > 0) {
+    const float room_w = float(w) - 2 * ds.shadow_pad - 24, room_h = float(h) - 2 * ds.shadow_pad - 90;  // 90: bars + margin
+    ds.launcher_w = std::max(420.f, std::min(ds.launcher_w, room_w));
+    ds.launcher_h = std::max(300.f, std::min(ds.launcher_h, room_h));
+    ds.panel_w = std::max(300.f, std::min(ds.panel_w, room_w));
+    ds.osd_w = std::min(ds.osd_w, room_w);
+    ds.toast_w = std::min(ds.toast_w, room_w);
+  }
 }
 
 // Open/close animation for a floating surface: fade + a few px of slide. With animations off it just snaps.
@@ -636,6 +653,17 @@ void Shell::register_ipc() {
   ipc.on("niri.include", [this](const Json&) {
     std::string err;
     if (!niricfg->enable_include(&err)) throw std::runtime_error(err);
+    return Json(true);
+  });
+  // `pokeshell ctl ui.scale key=bar_scale pct=0..100` (50 = normal), same mapping as the Settings sliders
+  ipc.on("ui.scale", [this](const Json& a) {
+    const std::string k = a["key"].as_str();
+    const float pct = float(a["pct"].as_num(50));
+    if (k == "bar_scale") cfg.bar_scale = scale_from_pct(pct, kBarScaleRange);
+    else if (k == "panel_scale") cfg.panel_scale = scale_from_pct(pct, kPanelScaleRange);
+    else if (k == "font_scale") cfg.font_scale = scale_from_pct(pct, kFontScaleRange);
+    else throw std::runtime_error("key must be bar_scale, panel_scale or font_scale");
+    settings_changed(k == "bar_scale" ? "bar_scale" : k == "panel_scale" ? "panel_scale" : "font_scale");
     return Json(true);
   });
   ipc.on("overlay.status", [this](const Json&) {

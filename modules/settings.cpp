@@ -430,6 +430,52 @@ std::unique_ptr<Box> Settings::build_root() {
   }
 
 
+  // 0..100 % slider with -/+ buttons and a live value, all driven by one mapping (core/scale.hpp; 50 % = normal size).
+  auto scale_row = [&](const char* label, const char* desc, float cur, ScaleRange rng, const char* key, float Config::*field) {
+    const float p0 = std::round(pct_from_scale(cur, rng));
+    auto box = std::make_unique<Box>(true, ds.sp2);
+    auto mkbtn = [&](const char* txt, int delta) {
+      auto b = std::make_unique<Button>(true, 0);
+      b->set_pad(ds.sp3, ds.sp1);
+      b->radius = ds.r_sm;
+      b->bg = th.surface_hi.with_alpha(0.8f);
+      b->hover_bg = th.text.with_alpha(ds.hover_alpha * 1.5f);
+      b->add(std::make_unique<Label>(txt, ds.title, th.text));
+      const char* k = key;
+      b->on_click = [&sh, rng, p0, delta, k, field] {
+        sh.cfg.*field = scale_from_pct(std::clamp(p0 + float(delta), 0.f, 100.f), rng);
+        sh.settings_changed(k);
+      };
+      return b;
+    };
+    auto val = std::make_unique<Label>(std::to_string(int(p0)) + "%", TextStyle{12, 600, true}, th.text);
+    val->max_w = 60;
+    val->center = true;
+    Label* vl = val.get();
+    auto sl = std::make_unique<Slider>();
+    sl->track = th.text.with_alpha(0.14f);
+    sl->fill = th.accent;
+    sl->knob = th.dark ? Color{1, 1, 1, 1} : th.surface;
+    sl->height = ds.slider_h;
+    sl->knob_r = ds.knob_r;
+    sl->min_w = 130;
+    sl->value = p0 / 100.f;
+    const char* k = key;
+    sl->on_change = [&sh, vl, rng, k, field](float v, bool final) {
+      const float p = std::round(v * 100.f);
+      vl->set_text(std::to_string(int(p)) + "%");
+      if (final) {  // applying rebuilds the UI, so only commit when the drag ends
+        sh.cfg.*field = scale_from_pct(p, rng);
+        sh.settings_changed(k);
+      }
+    };
+    box->adopt(mkbtn("−", -5));
+    box->adopt(std::move(sl));
+    box->adopt(mkbtn("+", +5));
+    box->adopt(std::move(val));
+    return setting_row(c, label, desc, std::move(box));
+  };
+
   // ---- niri pages + search -------------------------------------------------------------------------------------------
   const bool on_niri = std::string(sh.comp().name()) == "niri" && sh.niricfg;
   auto niri_apply = [this, &sh](const std::string& k, const std::string& v) {
@@ -736,13 +782,7 @@ std::unique_ptr<Box> Settings::build_root() {
         sh.cfg.ws_style = v;
         sh.settings_changed("ws_style");
       })));
-      add(setting_row(c, "Bar size", "Thickness of every bar", stepper(c, pct(cfg.bar_scale), [&sh] {
-        sh.cfg.bar_scale = std::max(0.8f, std::round((sh.cfg.bar_scale - 0.1f) * 10) / 10);
-        sh.settings_changed("bar_scale");
-      }, [&sh] {
-        sh.cfg.bar_scale = std::min(1.6f, std::round((sh.cfg.bar_scale + 0.1f) * 10) / 10);
-        sh.settings_changed("bar_scale");
-      })));
+      add(scale_row("Bar size", "Thickness of every bar", cfg.bar_scale, kBarScaleRange, "bar_scale", &Config::bar_scale));
       add(setting_row(c, "Clock", "", chip_row(c, {{"%H:%M", "24 h"}, {"%I:%M %p", "12 h"}}, cfg.time_format, 2, [&sh](const std::string& v) {
         sh.cfg.time_format = v;
         sh.settings_changed("time_format");
@@ -779,27 +819,9 @@ std::unique_ptr<Box> Settings::build_root() {
       break;
     }
     case 4: {  // Sizing
-      add(setting_row(c, "Panel size", "Launcher, control center, notifications", stepper(c, pct(cfg.panel_scale), [&sh] {
-        sh.cfg.panel_scale = std::max(0.8f, std::round((sh.cfg.panel_scale - 0.1f) * 10) / 10);
-        sh.settings_changed("panel_scale");
-      }, [&sh] {
-        sh.cfg.panel_scale = std::min(1.4f, std::round((sh.cfg.panel_scale + 0.1f) * 10) / 10);
-        sh.settings_changed("panel_scale");
-      })));
-      add(setting_row(c, "Text size", "Every label in the shell", stepper(c, pct(cfg.font_scale), [&sh] {
-        sh.cfg.font_scale = std::max(0.8f, std::round((sh.cfg.font_scale - 0.1f) * 10) / 10);
-        sh.settings_changed("font_scale");
-      }, [&sh] {
-        sh.cfg.font_scale = std::min(1.4f, std::round((sh.cfg.font_scale + 0.1f) * 10) / 10);
-        sh.settings_changed("font_scale");
-      })));
-      add(setting_row(c, "Bar size", "Same as in the Bar page", stepper(c, pct(cfg.bar_scale), [&sh] {
-        sh.cfg.bar_scale = std::max(0.8f, std::round((sh.cfg.bar_scale - 0.1f) * 10) / 10);
-        sh.settings_changed("bar_scale");
-      }, [&sh] {
-        sh.cfg.bar_scale = std::min(1.6f, std::round((sh.cfg.bar_scale + 0.1f) * 10) / 10);
-        sh.settings_changed("bar_scale");
-      })));
+      add(scale_row("Panel size", "Launcher, control center, notifications", cfg.panel_scale, kPanelScaleRange, "panel_scale", &Config::panel_scale));
+      add(scale_row("Text size", "Every label in the shell", cfg.font_scale, kFontScaleRange, "font_scale", &Config::font_scale));
+      add(scale_row("Bar size", "Same as in the Bar page", cfg.bar_scale, kBarScaleRange, "bar_scale", &Config::bar_scale));
       break;
     }
     case 5: {  // Behavior

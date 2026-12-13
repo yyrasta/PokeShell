@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/config.hpp"
+#include "core/scale.hpp"
 
 #include <sys/stat.h>
 
@@ -117,10 +118,10 @@ bool parse_config(const std::string& src, Config& c, std::string& err) {
     get<int>(*n, "osd_timeout_ms", c.osd_timeout_ms);
   }
   c.sprite_period_ms = std::clamp(c.sprite_period_ms, 250, 10000);  // never a fast timer by config accident
-  c.font_scale = std::clamp(c.font_scale, 0.8f, 1.4f);
+  c.font_scale = scale_clamp(c.font_scale, kFontScaleRange);
   c.anim_speed = std::clamp(c.anim_speed, 0.f, 3.f);
-  c.bar_scale = std::clamp(c.bar_scale, 0.8f, 1.6f);
-  c.panel_scale = std::clamp(c.panel_scale, 0.8f, 1.4f);
+  c.bar_scale = scale_clamp(c.bar_scale, kBarScaleRange);
+  c.panel_scale = scale_clamp(c.panel_scale, kPanelScaleRange);
   return true;
 }
 
@@ -246,10 +247,10 @@ bool parse_state(const std::string& src, Config& c, bool& dnd, std::string& err)
     }
   }
   get<bool>(t, "shadows", c.shadows); note("shadows");
-  c.font_scale = std::clamp(c.font_scale, 0.8f, 1.4f);
+  c.font_scale = scale_clamp(c.font_scale, kFontScaleRange);
   c.anim_speed = std::clamp(c.anim_speed, 0.f, 3.f);
-  c.bar_scale = std::clamp(c.bar_scale, 0.8f, 1.6f);
-  c.panel_scale = std::clamp(c.panel_scale, 0.8f, 1.4f);
+  c.bar_scale = scale_clamp(c.bar_scale, kBarScaleRange);
+  c.panel_scale = scale_clamp(c.panel_scale, kPanelScaleRange);
   c.sprite_period_ms = std::clamp(c.sprite_period_ms, 250, 10000);
   c.toast_timeout_ms = std::clamp(c.toast_timeout_ms, 1000, 60000);
   c.osd_timeout_ms = std::clamp(c.osd_timeout_ms, 300, 10000);

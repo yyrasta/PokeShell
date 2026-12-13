@@ -3,6 +3,7 @@
 // Modules read tokens from `Shell::ds`; nothing else in the code base should contain a styling literal.
 // Tokens are derived from the active Theme plus the user's Config (font/anim/size scales, radius, opacity).
 #pragma once
+#include "core/scale.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -61,8 +62,8 @@ inline Tokens make_tokens(const Theme& th, const Config& c) {
   t.anim_speed = clampf(c.anim_speed, 0.f, 3.f);
   t.shadows = c.shadows;
   if (!c.shadows) t.shadow_pad = 6;
-  t.bar_scale = clampf(c.bar_scale, 0.8f, 1.6f);
-  const float ps = clampf(c.panel_scale, 0.8f, 1.4f);
+  t.bar_scale = scale_clamp(c.bar_scale, kBarScaleRange);
+  const float ps = scale_clamp(c.panel_scale, kPanelScaleRange);
   t.panel_w *= ps, t.launcher_w *= ps, t.launcher_h *= ps, t.osd_w *= ps, t.toast_w *= ps;
   return t;
 }

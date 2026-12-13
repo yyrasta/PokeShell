@@ -17,6 +17,7 @@
 #include "services/apps.hpp"
 #include "services/battery.hpp"
 #include "services/hypr.hpp"
+#include "core/scale.hpp"
 #include "services/niri.hpp"
 #include "services/niricfg.hpp"
 #include "services/notifd.hpp"
@@ -465,4 +466,25 @@ TEST_CASE("niricfg: per-output settings") {
   CHECK_FALSE(niri_check_out_key("gaps", "1", why));
   CHECK(niri_check_out_key("out.A.scale", "9", why));
   CHECK_FALSE(why.empty());
+}
+
+TEST_CASE("scale: 0..100 percent mapping is safe and monotonic") {
+  for (ScaleRange r : {kBarScaleRange, kPanelScaleRange, kFontScaleRange}) {
+    CHECK(scale_from_pct(0, r) == doctest::Approx(r.lo));
+    CHECK(scale_from_pct(50, r) == doctest::Approx(1.0));
+    CHECK(scale_from_pct(100, r) == doctest::Approx(r.hi));
+    CHECK(scale_from_pct(-40, r) == doctest::Approx(r.lo));   // out of range input is clamped
+    CHECK(scale_from_pct(900, r) == doctest::Approx(r.hi));
+    CHECK(scale_from_pct(0, r) > 0.5f);                        // 0 % never means a zero-size UI
+    float prev = -1;
+    for (int p = 0; p <= 100; ++p) {
+      float s = scale_from_pct(float(p), r);
+      CHECK(s > prev);
+      prev = s;
+      CHECK(std::lround(pct_from_scale(s, r)) == p);           // slider, buttons and label agree
+    }
+    CHECK(scale_clamp(0.f, r) == doctest::Approx(r.lo));       // a hand-edited 0.0 in the config is lifted to the minimum
+    CHECK(scale_clamp(-3.f, r) == doctest::Approx(r.lo));
+    CHECK(scale_clamp(std::nanf(""), r) == doctest::Approx(1.0));
+  }
 }

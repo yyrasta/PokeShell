@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/painter.hpp"
+#include "core/scale.hpp"
 
 #include <fontconfig/fontconfig.h>
 #include <pango/pangocairo.h>
@@ -88,7 +89,7 @@ void text_init(const std::string& family, const std::vector<std::string>& font_f
   g_measure_cr = cairo_create(g_measure_surface);
 }
 void text_set_scale(float k) {
-  k = std::clamp(k, 0.8f, 1.4f);
+  k = scale_clamp(k, kFontScaleRange);
   if (k == g_scale) return;
   g_scale = k;
   text_cache_clear();
