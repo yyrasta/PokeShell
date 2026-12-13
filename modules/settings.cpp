@@ -21,7 +21,7 @@ struct Page {
 const Page kPages[] = {{"Appearance", Icon::Palette}, {"Surfaces", Icon::Layout}, {"Bar", Icon::Sliders}, {"Modules", Icon::Grid},
                        {"Sizing", Icon::Settings},    {"Behavior", Icon::Check},  {"System", Icon::Power},
                        // niri pages: generated from services/niricfg.cpp's schema
-                       {"Layout", Icon::Layout},      {"Input", Icon::Gamepad},   {"Windows", Icon::Doc},   {"Backups", Icon::Folder}};
+                       {"Layout", Icon::Layout},      {"Input", Icon::Gamepad},   {"Windows", Icon::Doc},   {"Backups", Icon::Folder}, {"Displays", Icon::Image}};
 // niri page index -> schema groups shown on it
 const std::vector<const char*> kNiriGroups[] = {{"Layout", "Focus ring", "Border"}, {"Keyboard", "Touchpad", "Mouse"}, {"Windows", "Animations", "Misc"}};
 constexpr int kNumPages = int(sizeof(kPages) / sizeof(kPages[0]));
@@ -246,7 +246,59 @@ void Settings::open(int page) {
   surf_->create(s);
 }
 
+void Settings::change_output(const std::string& out, const std::string& field, const std::string& old_v, const std::string& new_v) {
+  if (pend_.active) {
+    niri_err_ = true;
+    niri_msg_ = "Keep or revert the pending display change first";
+    sh_.loop.defer([this] { refresh(); });
+    return;
+  }
+  std::string err;
+  if (!sh_.comp().set_output(out, field, new_v, err)) {
+    niri_err_ = true;
+    niri_msg_ = err;
+    sh_.loop.defer([this] { refresh(); });
+    return;
+  }
+  niri_msg_.clear();
+  pend_ = {true, out, field, old_v, new_v, 15, 0};
+  pend_.timer = sh_.loop.add_timer(1000, 1000, [this] {
+    if (!pend_.active) return;
+    if (--pend_.left <= 0) {
+      sh_.loop.defer([this] { end_pending(false); });
+      return;
+    }
+    refresh();
+  });
+  sh_.loop.defer([this] { refresh(); });
+}
+
+// keep: persist to pokeshell.kdl. Otherwise put the previous value back on the compositor.
+void Settings::end_pending(bool keep) {
+  if (!pend_.active) return;
+  PendingOutput p = pend_;
+  pend_ = {};
+  if (p.timer) sh_.loop.cancel_timer(p.timer);
+  if (keep) {
+    std::string v = p.new_v;
+    if (p.field == "transform") v = lower(v);
+    std::string key = "out." + p.output + "." + p.field;
+    auto r = sh_.niricfg ? sh_.niricfg->apply({{key, v}}) : NiriApplyResult{};
+    niri_err_ = !r.ok;
+    niri_msg_ = r.ok ? "Saved " + p.output + " " + p.field + " = " + p.new_v +
+                           (sh_.niricfg->include_state() != NiriConfigStore::Include::Present ? "  (enable the include on the Backups page for it to survive a niri restart)" : "")
+                     : "Not saved: " + r.error;
+  } else {
+    std::string err;
+    sh_.comp().set_output(p.output, p.field, p.old_v, err);
+    niri_err_ = !err.empty();
+    niri_msg_ = err.empty() ? "Reverted " + p.output + " " + p.field + " to " + p.old_v : "Revert failed: " + err;
+  }
+  refresh();
+}
+
 void Settings::destroy() {
+  if (pend_.active) end_pending(false);  // never leave an unconfirmed display change behind
   if (surf_) sh_.unfade(surf_.get());
   surf_.reset();
   closing_ = false;
@@ -369,7 +421,7 @@ std::unique_ptr<Box> Settings::build_root() {
   }
   Box* target = content.get();
   auto add = [&](std::unique_ptr<Widget> w) { target->adopt(std::move(w)); };
-  const bool niri_page = !query_.empty() || (page_ >= 7 && page_ <= 10);
+  const bool niri_page = !query_.empty() || (page_ >= 7 && page_ <= 11);
   if (niri_page) {  // these pages are long: scroll inside a fixed-height area instead of growing the window
     auto sc = std::make_unique<VScroll>(false, ds.sp2);
     sc->stretch = true;
@@ -489,6 +541,69 @@ std::unique_ptr<Box> Settings::build_root() {
         add(niri_grid(fs, vals));
       }
       auto note = std::make_unique<Label>("Changes go to ~/.config/niri/pokeshell.kdl after `niri validate`; niri live-reloads, and a rejected reload is rolled back.", ds.caption, th.text_dim);
+      note->max_w = 640;
+      add(std::move(note));
+    }
+  } else if (page_ == 11) {
+    if (std::string(sh.comp().name()) != "niri") unavailable("Display changes use niri's output IPC, and the running compositor is not niri.");
+    else {
+      niri_status();
+      if (pend_.active) {
+        auto ban = std::make_unique<Box>(true, ds.sp3);
+        ban->set_pad(ds.sp3, ds.sp2 + 2);
+        ban->radius = ds.r_sm;
+        ban->bg = th.warn.with_alpha(0.22f);
+        ban->stretch = true;
+        auto msg = std::make_unique<Label>("Keep " + pend_.output + " " + pend_.field + " = " + pend_.new_v + "?  Reverting in " + std::to_string(pend_.left) + " s", ds.body_b, th.text);
+        msg->flex = 1;
+        ban->adopt(std::move(msg));
+        auto bt = [&](const char* label, bool keep, bool accent) {
+          auto b = std::make_unique<Button>(true, 0);
+          b->set_pad(ds.sp3, ds.sp1 + 1);
+          b->radius = ds.r_sm;
+          b->bg = accent ? th.accent : th.surface_hi.with_alpha(0.9f);
+          b->add(std::make_unique<Label>(label, ds.label, accent ? th.accent_fg : th.text));
+          b->on_click = [this, keep] { sh_.loop.defer([this, keep] { end_pending(keep); }); };
+          ban->adopt(std::move(b));
+        };
+        bt("Revert", false, false);
+        bt("Keep", true, true);
+        add(std::move(ban));
+      }
+      auto outs = sh.comp().outputs();
+      if (outs.empty()) unavailable("niri reported no outputs.");
+      for (auto& o : outs) {
+        add(std::make_unique<Label>(o.name + "  " + o.make + " " + o.model, ds.caption, th.text_dim));
+        const std::string name = o.name;
+        auto fmt_mode = [](const CompMode& m) {
+          char b[48];
+          std::snprintf(b, sizeof b, "%dx%d@%.3f", m.w, m.h, m.hz);
+          return std::string(b);
+        };
+        std::string cur_mode = o.current >= 0 && o.current < int(o.modes.size()) ? fmt_mode(o.modes[size_t(o.current)]) : "";
+        std::vector<CompMode> ms = o.modes;
+        std::stable_sort(ms.begin(), ms.end(), [](const CompMode& a, const CompMode& b) { return a.w * a.h != b.w * b.h ? a.w * a.h > b.w * b.h : a.hz > b.hz; });
+        std::vector<std::pair<std::string, std::string>> chips;
+        for (auto& m : ms) {
+          if (chips.size() >= 8) break;
+          char lab[48];
+          std::snprintf(lab, sizeof lab, "%dx%d @%.0f", m.w, m.h, m.hz);
+          chips.emplace_back(fmt_mode(m), lab);
+        }
+        if (!cur_mode.empty() && std::none_of(chips.begin(), chips.end(), [&](auto& p) { return p.first == cur_mode; })) chips.emplace_back(cur_mode, cur_mode);
+        add(setting_row(c, "Resolution", "Applied live; you get 15 s to keep it", chip_row(c, chips, cur_mode, 3, [this, name, cur_mode](const std::string& v) {
+          if (v != cur_mode) change_output(name, "mode", cur_mode, v);
+        })));
+        const double sc = o.scale;
+        add(setting_row(c, "Scale", "Fractional scaling, steps of 0.25", stepper(c, fmt_num(sc), [this, name, sc] {
+          change_output(name, "scale", fmt_num(sc), fmt_num(std::max(0.5, sc - 0.25)));
+        }, [this, name, sc] { change_output(name, "scale", fmt_num(sc), fmt_num(std::min(3.0, sc + 0.25))); })));
+        const std::string tr = o.transform;
+        add(setting_row(c, "Rotation", "", chip_row(c, {{"Normal", "0"}, {"90", "90"}, {"180", "180"}, {"270", "270"}}, tr, 4, [this, name, tr](const std::string& v) {
+          if (v != tr) change_output(name, "transform", tr, v);
+        })));
+      }
+      auto note = std::make_unique<Label>("Position and multi-monitor arrangement are not editable yet. Changes are temporary until you press Keep.", ds.caption, th.text_dim);
       note->max_w = 640;
       add(std::move(note));
     }
@@ -717,7 +832,7 @@ std::unique_ptr<Box> Settings::build_root() {
       add(setting_row(c, "Wallpaper", "Cycle through bundled and ~/Pictures/Wallpapers", std::move(nw)));
       break;
     }
-    case 7: case 8: case 9: case 10: break;
+    case 7: case 8: case 9: case 10: case 11: break;
     default: {  // System
       auto act = [&](const char* label, Icon ic, std::function<void()> fn) {
         auto b = std::make_unique<Button>(true, ds.sp2);

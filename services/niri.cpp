@@ -7,6 +7,8 @@
 #include <sys/un.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cerrno>
 #include <cstring>
 
@@ -275,6 +277,106 @@ void Niri::schedule(bool ws, bool title, bool clients) {
     if (t) title_changed.emit();
     if (c) clients_changed.emit();
   }, 4);
+}
+
+
+std::vector<CompOutput> Niri::outputs() {
+  std::vector<CompOutput> out;
+  auto r = request(Json("Outputs"));
+  if (!r) return out;
+  const Json& ok = (*r)["Ok"]["Outputs"];
+  if (!ok.is_obj()) return out;
+  for (auto& [name, o] : ok.obj()) {
+    CompOutput co;
+    co.name = name;
+    co.make = o["make"].as_str();
+    co.model = o["model"].as_str();
+    for (auto& m : o["modes"].arr()) {
+      CompMode cm;
+      cm.w = int(m["width"].as_int());
+      cm.h = int(m["height"].as_int());
+      cm.hz = m["refresh_rate"].as_num() / 1000.0;
+      cm.preferred = m["is_preferred"].as_bool();
+      co.modes.push_back(cm);
+    }
+    co.current = o["current_mode"].is_num() ? int(o["current_mode"].as_int()) : -1;
+    const Json& lg = o["logical"];
+    if (lg.is_obj()) {
+      co.scale = lg["scale"].as_num(1);
+      if (lg["transform"].is_str()) co.transform = lg["transform"].as_str();
+    }
+    out.push_back(std::move(co));
+  }
+  std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.name < b.name; });
+  return out;
+}
+
+bool Niri::set_output(const std::string& name, const std::string& field, const std::string& value, std::string& err) {
+  Json action;
+  if (field == "mode") {
+    Json m;
+    if (value == "auto") {
+      m = Json("Automatic");
+    } else {
+      int w = 0, h = 0;
+      double hz = 0;
+      const int n = std::sscanf(value.c_str(), "%dx%d@%lf", &w, &h, &hz);
+      if (n < 2 || w <= 0 || h <= 0) {
+        err = "bad mode '" + value + "'";
+        return false;
+      }
+      Json spec;
+      spec.set("width", w);
+      spec.set("height", h);
+      if (n == 3) spec.set("refresh", hz);
+      else spec.set("refresh", Json());
+      m.set("Specific", spec);
+    }
+    Json inner;
+    inner.set("mode", m);
+    action.set("Mode", inner);
+  } else if (field == "scale") {
+    Json s;
+    if (value == "auto") s = Json("Automatic");
+    else {
+      char* end = nullptr;
+      double d = std::strtod(value.c_str(), &end);
+      if (*end || d < 0.25 || d > 4) {
+        err = "scale must be between 0.25 and 4";
+        return false;
+      }
+      s.set("Specific", d);
+    }
+    Json inner;
+    inner.set("scale", s);
+    action.set("Scale", inner);
+  } else if (field == "transform") {
+    if (value != "Normal" && value != "90" && value != "180" && value != "270") {
+      err = "transform must be Normal, 90, 180 or 270";
+      return false;
+    }
+    Json inner;
+    inner.set("transform", value);
+    action.set("Transform", inner);
+  } else {
+    err = "unknown output field '" + field + "'";
+    return false;
+  }
+  Json body;
+  body.set("output", name);
+  body.set("action", action);
+  Json req;
+  req.set("Output", body);
+  auto r = request(req);
+  if (!r) {
+    err = "niri did not answer";
+    return false;
+  }
+  if ((*r)["Err"].is_str()) {
+    err = (*r)["Err"].as_str();
+    return false;
+  }
+  return true;
 }
 
 }  // namespace ps

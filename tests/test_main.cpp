@@ -432,3 +432,23 @@ TEST_CASE("niricfg: apply / validate / backup / rollback / restore / include") {
   std::string rm = "rm -rf " + root;
   (void)!system(rm.c_str());
 }
+
+TEST_CASE("niricfg: per-output settings") {
+  NiriValues v = {{"out.eDP-1.mode", "1920x1080@60.000"}, {"out.eDP-1.scale", "1.5"}, {"out.eDP-1.transform", "90"}};
+  auto t = niri_render(v);
+  CHECK(t.find("output \"eDP-1\" {") != std::string::npos);
+  CHECK(t.find("mode \"1920x1080@60.000\"") != std::string::npos);
+  CHECK(t.find("scale 1.5") != std::string::npos);
+  CHECK(t.find("transform \"90\"") != std::string::npos);
+  auto back = niri_parse(t);
+  CHECK(back["out.eDP-1.scale"] == "1.5");
+  // hostile names / values never reach the KDL
+  NiriValues bad = {{"out.x\" { evil.mode", "1920x1080"}, {"out.eDP-1.scale", "9"}, {"out.eDP-1.mode", "1920x1080\"; evil"}, {"out.eDP-1.transform", "sideways"}};
+  auto b = niri_render(bad);
+  CHECK(b.find("evil") == std::string::npos);
+  CHECK(b.find("output \"") == std::string::npos);
+  std::string why;
+  CHECK_FALSE(niri_check_out_key("gaps", "1", why));
+  CHECK(niri_check_out_key("out.A.scale", "9", why));
+  CHECK_FALSE(why.empty());
+}

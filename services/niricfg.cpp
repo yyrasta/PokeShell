@@ -86,6 +86,36 @@ std::string niri_check_value(const NiriField& f, const std::string& v) {
   return "";
 }
 
+bool niri_check_out_key(const std::string& key, const std::string& value, std::string& why) {
+  if (key.rfind("out.", 0) != 0) return false;
+  why.clear();
+  const size_t dot = key.rfind('.');
+  if (dot <= 4) {
+    why = "malformed output key";
+    return true;
+  }
+  const std::string name = key.substr(4, dot - 4), field = key.substr(dot + 1);
+  static const std::regex nre("^[A-Za-z0-9_:-]+$");
+  if (!std::regex_match(name, nre)) {
+    why = "invalid output name";
+    return true;
+  }
+  if (field == "mode") {
+    static const std::regex re("^[0-9]{3,5}x[0-9]{3,5}(@[0-9]{1,3}(\\.[0-9]{1,3})?)?$");
+    if (!std::regex_match(value, re)) why = "mode must look like 1920x1080@60.000";
+  } else if (field == "scale") {
+    char* end = nullptr;
+    double d = std::strtod(value.c_str(), &end);
+    if (value.empty() || *end || d < 0.25 || d > 4) why = "scale must be between 0.25 and 4";
+  } else if (field == "transform") {
+    static const char* ok[] = {"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
+    if (std::none_of(std::begin(ok), std::end(ok), [&](const char* s) { return value == s; })) why = "invalid transform";
+  } else {
+    why = "unknown output field";
+  }
+  return true;
+}
+
 namespace {
 std::string num(const std::string& v) {  // normalise "1.50" -> "1.5", ints stay ints
   double d = std::atof(v.c_str());
@@ -101,10 +131,20 @@ std::string niri_render(const NiriValues& in) {
     for (auto& f : niri_schema())
       if (k == f.key && niri_check_value(f, val).empty()) v[k] = val;
   }
+  std::map<std::string, std::map<std::string, std::string>> outs;  // output -> field -> value
+  for (auto& [k, val] : in) {
+    std::string why;
+    if (niri_check_out_key(k, val, why) && why.empty()) {
+      const size_t dot = k.rfind('.');
+      outs[k.substr(4, dot - 4)][k.substr(dot + 1)] = val;
+    }
+  }
   auto b = [&](const char* k) { return v[k] == "true"; };
   std::string o = "// Managed by PokeShell. Edit through the Settings app, or add your own overrides AFTER the include in config.kdl.\n";
   o += "// The `ps:` lines are the source of truth for the Settings app; the KDL below is generated from them.\n";
   for (auto& f : niri_schema()) o += std::string("// ps:") + f.key + "=" + v[f.key] + "\n";
+  for (auto& [name, fields] : outs)
+    for (auto& [fld, val] : fields) o += "// ps:out." + name + "." + fld + "=" + val + "\n";
   o += "\nlayout {\n";
   o += "    gaps " + num(v["gaps"]) + "\n";
   o += "    center-focused-column \"" + v["center_focused"] + "\"\n";
@@ -133,6 +173,13 @@ std::string niri_render(const NiriValues& in) {
   if (b("focus_follows_mouse")) o += "    focus-follows-mouse\n";
   if (b("warp_mouse")) o += "    warp-mouse-to-focus\n";
   o += "}\n";
+  for (auto& [name, fields] : outs) {
+    o += "\noutput \"" + name + "\" {\n";
+    if (fields.count("mode")) o += "    mode \"" + fields["mode"] + "\"\n";
+    if (fields.count("scale")) o += "    scale " + num(fields["scale"]) + "\n";
+    if (fields.count("transform")) o += "    transform \"" + fields["transform"] + "\"\n";
+    o += "}\n";
+  }
   return o;
 }
 
@@ -143,6 +190,11 @@ NiriValues niri_parse(const std::string& text) {
     auto eq = line.find('=');
     if (eq == std::string::npos) continue;
     std::string k = line.substr(6, eq - 6), val = trim(line.substr(eq + 1));
+    std::string why;
+    if (niri_check_out_key(k, val, why)) {
+      if (why.empty()) v[k] = val;
+      continue;
+    }
     for (auto& f : niri_schema())
       if (k == f.key && niri_check_value(f, val).empty()) v[k] = val;
   }
@@ -237,6 +289,15 @@ NiriApplyResult NiriConfigStore::apply(const NiriValues& in) {
     const NiriField* f = nullptr;
     for (auto& x : niri_schema())
       if (k == x.key) f = &x;
+    std::string owhy;
+    if (!f && niri_check_out_key(k, val, owhy)) {
+      if (!owhy.empty()) {
+        r.error = k + ": " + owhy;
+        return r;
+      }
+      v[k] = val;
+      continue;
+    }
     if (!f) {
       r.error = "unknown setting '" + k + "'";
       return r;

@@ -31,6 +31,15 @@ class Settings {
   std::string niri_msg_;       // last result of a niri config change (shown at the top of the niri pages)
   bool niri_err_ = false;
   TextField* search_ = nullptr;
+  // A live (temporary) output change waiting for the user to keep it. Reverts by itself when the countdown ends.
+  struct PendingOutput {
+    bool active = false;
+    std::string output, field, old_v, new_v;  // values in compositor spelling
+    int left = 0;
+    EventLoop::TimerId timer = 0;
+  } pend_;
+  void change_output(const std::string& out, const std::string& field, const std::string& old_v, const std::string& new_v);
+  void end_pending(bool keep);
   bool closing_ = false;
 };
 

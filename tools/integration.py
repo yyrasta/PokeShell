@@ -178,6 +178,37 @@ if NIRI:
     ipc("settings.search", q=""); settle(0.4)
     ipc("settings.open", page=10); settle(0.6)
     check("backups page lists backups", any(t and t.startswith("pokeshell-") for t in [n.get("text") for n in tree()]))
+
+    # displays: live change -> keep (persist) and live change -> auto revert
+    def mode_requests():
+        out = []
+        for l in open(niri_log):
+            try: j = json.loads(l)
+            except ValueError: continue
+            if isinstance(j, dict) and "Output" in j and "Mode" in j["Output"]["action"]: out.append(j["Output"]["action"]["Mode"]["mode"])
+        return out
+    def click_label(text):
+        t = tree()
+        for i, n in enumerate(t):
+            if n.get("button") and i + 1 < len(t) and t[i + 1].get("text") == text:
+                ipc("test.click", surface="settings", x=n["x"] + n["w"] / 2, y=n["y"] + n["h"] / 2); return True
+        return False
+    ipc("settings.open", page=11); settle(1.0)
+    check("displays page offers 1280x720 @60", click_label("1280x720 @60"))
+    settle(0.8)
+    check("niri got a Specific mode request", any("Specific" in m and m["Specific"]["width"] == 1280 for m in mode_requests()), mode_requests())
+    check("countdown banner shows", any(t and "Reverting in" in t for t in [n.get("text") for n in tree()]))
+    check("Keep button persists the output to pokeshell.kdl", click_label("Keep"))
+    settle(1.2)
+    kdl = open(f"{cfgd}/pokeshell.kdl").read()
+    check("pokeshell.kdl has output block", 'output "HEADLESS-1"' in kdl and 'mode "1280x720@' in kdl, kdl[-200:])
+    n0 = len(mode_requests())
+    check("second change (back to 1366x768)", click_label("1366x768 @60")); settle(0.8)
+    time.sleep(16.5)
+    reqs = mode_requests()
+    check("auto revert sent the old mode back", len(reqs) >= n0 + 2 and reqs[-1].get("Specific", {}).get("width") == 1280, reqs[-3:])
+    check("reverted change was NOT persisted", 'mode "1366x768' not in open(f"{cfgd}/pokeshell.kdl").read())
+    ipc("settings.close")
 check("shell still alive", ipc("ping")["data"] == "pong")
 print(f"\n{fails} failure(s)")
 sys.exit(1 if fails else 0)

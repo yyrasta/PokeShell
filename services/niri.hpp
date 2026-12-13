@@ -38,6 +38,8 @@ class Niri : public Compositor {
 
   // Blocking, short: sends one request, returns the parsed reply. Also used by the settings engine (outputs, version).
   std::optional<Json> request(const Json& req);
+  std::vector<CompOutput> outputs() override;
+  bool set_output(const std::string& name, const std::string& field, const std::string& value, std::string& err) override;
 
   // Pure state machine, unit-tested: feed one line of the event stream.
   void handle_event_line(const std::string& line);

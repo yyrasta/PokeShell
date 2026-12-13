@@ -27,6 +27,19 @@ struct CompClient {
   bool focused = false;
 };
 
+struct CompMode {
+  int w = 0, h = 0;
+  double hz = 0;
+  bool preferred = false;
+};
+struct CompOutput {
+  std::string name, make, model;
+  std::vector<CompMode> modes;
+  int current = -1;          // index into modes
+  double scale = 1;
+  std::string transform = "Normal";  // Normal | 90 | 180 | 270 (niri spelling)
+};
+
 class Compositor {
  public:
   virtual ~Compositor() = default;
@@ -51,6 +64,13 @@ class Compositor {
   virtual bool quit() = 0;  // end the session (logout)
   // niri: every output has its own workspace stack (idx 1..N). Hyprland: workspace ids are global.
   virtual bool per_output_workspaces() const { return false; }
+  // Live output configuration. Changes are temporary (nothing is written); the caller owns revert and persistence.
+  virtual std::vector<CompOutput> outputs() { return {}; }
+  // field: "mode" ("1920x1080@60.000" or "auto"), "scale" ("1.5" or "auto"), "transform" (Normal|90|180|270)
+  virtual bool set_output(const std::string& /*name*/, const std::string& /*field*/, const std::string& /*value*/, std::string& err) {
+    err = "this compositor backend cannot change outputs";
+    return false;
+  }
 };
 
 // Picks a backend: cfg value "auto" | "niri" | "hyprland". Auto prefers whichever IPC environment variable is set.

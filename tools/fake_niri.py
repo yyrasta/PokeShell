@@ -15,6 +15,10 @@ def win(i, app, title, w, focused=False):
                 layout={}, focus_timestamp=None)
 wins = {1: win(1, "foot", "~/dev/pokeshell", 11, True), 2: win(2, "firefox", "Rust docs - Mozilla Firefox", 11),
         3: win(3, "org.gnome.Nautilus", "Files", 12)}
+output = dict(name=out, make="Fake", model="Virtual 1366", serial=None, physical_size=[300, 190], is_custom_mode=False, vrr_supported=False, vrr_enabled=False,
+              modes=[dict(width=1366, height=768, refresh_rate=60000, is_preferred=True), dict(width=1280, height=720, refresh_rate=60000, is_preferred=False),
+                     dict(width=1280, height=720, refresh_rate=30000, is_preferred=False), dict(width=1024, height=768, refresh_rate=60000, is_preferred=False)],
+              current_mode=0, logical=dict(x=0, y=0, width=1366, height=768, scale=1.0, transform="Normal"))
 subs = []
 try: os.unlink(path)
 except FileNotFoundError: pass
@@ -36,6 +40,23 @@ def activate(wid):
     emit({"WorkspaceActivated": {"id": wid, "focused": True}})
 def handle(req):
     log.write(json.dumps(req) + "\n"); log.flush()
+    if req == "Outputs": return {"Ok": {"Outputs": {out: output}}}
+    if isinstance(req, dict) and "Output" in req:
+        body = req["Output"]; act = body["action"]
+        if body["output"] != out: return {"Err": "no such output"}
+        (kind, arg), = act.items()
+        if kind == "Mode":
+            m = arg["mode"]
+            if m == "Automatic": output["current_mode"] = 0
+            else:
+                spec = m["Specific"]
+                idx = next((i for i, x in enumerate(output["modes"]) if x["width"] == spec["width"] and x["height"] == spec["height"] and (spec["refresh"] is None or abs(x["refresh_rate"] / 1000 - spec["refresh"]) < 0.5)), None)
+                if idx is None: return {"Err": "no such mode"}
+                output["current_mode"] = idx
+            md = output["modes"][output["current_mode"]]; output["logical"]["width"] = md["width"]; output["logical"]["height"] = md["height"]
+        elif kind == "Scale": output["logical"]["scale"] = 1.0 if arg["scale"] == "Automatic" else arg["scale"]["Specific"]
+        elif kind == "Transform": output["logical"]["transform"] = arg["transform"]
+        return {"Ok": "Handled"}
     if req == "Version": return {"Ok": {"Version": "26.04-fake"}}
     if isinstance(req, dict) and "Action" in req:
         (name, body), = req["Action"].items()

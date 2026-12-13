@@ -25,6 +25,11 @@ struct NiriField {
 
 using NiriValues = std::map<std::string, std::string>;
 
+// Per-output settings share the same map under keys "out.<OUTPUT>.mode|scale|transform" (mode "1920x1080@60.000",
+// scale "1.5", transform normal|90|180|270|flipped...). Returns false when `key` is not an output key at all;
+// otherwise true with `why` empty (valid) or filled (reason it is not).
+bool niri_check_out_key(const std::string& key, const std::string& value, std::string& why);
+
 const std::vector<NiriField>& niri_schema();
 NiriValues niri_defaults();
 // Returns "" when v[key] is valid for the field, else a human readable reason.
