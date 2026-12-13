@@ -206,7 +206,11 @@ bool Toggle::pointer(const PtrEvent& e) {
 }
 
 void SpriteW::draw_self(Painter& p) {
-  if (sprite) p.sprite(*sprite, frame, rect.x + (rect.w - size) / 2, rect.y + (rect.h - size) / 2, size);
+  if (!sprite || !sprite->valid()) return;
+  // Painter snaps to an integer pixel multiple, so the drawn size can differ from `size`; centre the real extent.
+  const int k = std::max(1, int(std::floor(double(size) * p.scale / sprite->frame_h + 0.5)));
+  const float dh = float(k * sprite->frame_h) / float(p.scale), dw = float(k * sprite->frame_w) / float(p.scale);
+  p.sprite(*sprite, frame, rect.x + (rect.w - dw) / 2, rect.y + (rect.h - dh) / 2, size);
 }
 
 // ---- TextField ----------------------------------------------------------------------------------------------------
