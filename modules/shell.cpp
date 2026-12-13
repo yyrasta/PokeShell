@@ -515,6 +515,17 @@ void Shell::register_ipc() {
     launcher_->set_query(a["text"].as_str());
     return Json(int(launcher_->result_count()));
   });
+  // media keys: bind XF86AudioPlay etc. to `pokeshell ctl media playpause|next|previous`; works without any media widget
+  for (const char* cmd : {"playpause", "next", "previous"}) {
+    ipc.on(std::string("media.") + cmd, [this, cmd](const Json&) {
+      mpris.need(true);
+      if (std::strcmp(cmd, "playpause") == 0) mpris.play_pause();
+      else if (std::strcmp(cmd, "next") == 0) mpris.next();
+      else mpris.previous();
+      mpris.need(false);
+      return Json(true);
+    });
+  }
   ipc.on("panel.toggle", [this](const Json&) { toggle_panel(); return Json(true); });
   ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
   ipc.on("settings.toggle", [this](const Json&) { toggle_settings(); return Json(true); });

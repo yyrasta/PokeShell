@@ -468,6 +468,177 @@ std::unique_ptr<Widget> mod_dock(ModuleCtx& c) {
 
 }  // namespace
 
+// ---- modules for the "editorial" / "rail" profiles ----------------------------------------------------------------
+// Runs a callback when the owning widget tree is destroyed (bars are rebuilt on layout change), used to balance
+// need()/timer registrations made by a module.
+void on_destroy(Widget& w, std::function<void()> fn) {
+  struct G : Widget {
+    std::function<void()> f;
+    ~G() override {
+      if (f) f();
+    }
+  };
+  auto g = std::make_unique<G>();
+  g->f = std::move(fn);
+  w.adopt(std::move(g));
+}
+
+std::unique_ptr<Widget> mod_clock_big(ModuleCtx& c) {
+  Shell& sh = c.sh;
+  const Theme& th = sh.theme;
+  struct Big : Box {
+    Label *time, *date;
+    void refresh() {
+      time_t t = ::time(nullptr);
+      tm lt;
+      localtime_r(&t, &lt);
+      char b[64];
+      std::strftime(b, sizeof b, "%H:%M", &lt);
+      time->set_text(b);
+      std::strftime(b, sizeof b, "%a, %d %b", &lt);
+      date->set_text(b);
+    }
+  };
+  auto w = std::make_unique<Big>();
+  w->horizontal = false;
+  w->cross_start = true;
+  w->spacing = 0;
+  w->time = w->add(std::make_unique<Label>("00:00", TextStyle{c.vertical ? 15.f : 26.f, 700, true}, th.text));
+  w->date = w->add(std::make_unique<Label>("", TextStyle{c.vertical ? 10.f : 12.f, 500, false}, th.text_dim));
+  if (c.vertical) w->date->visible = false;
+  w->refresh();
+  Big* raw = w.get();
+  c.conns.add(sh.minute_tick, [raw] { raw->refresh(); });
+  sh.need_minute(true);
+  on_destroy(*w, [&sh] { sh.need_minute(false); });
+  return w;
+}
+
+std::unique_ptr<Widget> mod_media(ModuleCtx& c) {
+  Shell& sh = c.sh;
+  const Theme& th = sh.theme;
+  auto box = std::make_unique<Box>(!c.vertical, 6);
+  box->visible = false;
+  auto mk = [&](Icon ic, std::function<void()> fn) {
+    auto b = std::make_unique<Button>(true, 0);
+    b->radius = th.radius_small;
+    b->hover_bg = th.text.with_alpha(0.12f);
+    b->set_pad(4, 3);
+    b->add(std::make_unique<IconW>(ic, 16, th.text));
+    b->on_click = std::move(fn);
+    return b;
+  };
+  Mpris* mp = &sh.mpris;
+  Label *title = nullptr, *artist = nullptr;
+  if (!c.vertical) {
+    auto col = std::make_unique<Box>(false, 0);
+    col->cross_start = true;
+    title = col->add(std::make_unique<Label>("", TextStyle{13, 600, false}, th.text));
+    artist = col->add(std::make_unique<Label>("", TextStyle{11, 500, false}, th.text_dim));
+    title->max_w = artist->max_w = 160;
+    box->adopt(std::move(col));
+  }
+  box->adopt(mk(Icon::Prev, [mp] { mp->previous(); }));
+  Button* pp = box->add(mk(Icon::Play, [mp] { mp->play_pause(); }));
+  IconW* ppi = static_cast<IconW*>(pp->kids[0].get());
+  box->adopt(mk(Icon::Next, [mp] { mp->next(); }));
+  Box* raw = box.get();
+  auto upd = [mp, raw, title, artist, ppi] {
+    raw->visible = mp->active();
+    ppi->set(mp->playing() ? Icon::Pause : Icon::Play);
+    if (title) title->set_text(mp->title().empty() ? mp->player_name() : mp->title());
+    if (artist) artist->set_text(mp->artist());
+    raw->relayout();
+  };
+  c.conns.add(mp->changed, upd);
+  mp->need(true);
+  upd();
+  on_destroy(*box, [mp] { mp->need(false); });
+  return box;
+}
+
+// Tiny CPU / RAM meters. This is the only bar module that wakes on a timer (every 2 s), and only while it is part of
+// the active layout; layouts without it keep the shell at zero idle wakeups.
+struct MeterW : Widget {
+  std::string label;
+  float value = 0;  // 0..1
+  Color fg, dim, track;
+  bool vertical = false;
+  Size measure(Painter&) override { return vertical ? Size{34, 30} : Size{74, 18}; }
+  void draw_self(Painter& p) override {
+    const std::string v = std::to_string(int(value * 100 + 0.5f)) + "%";
+    if (vertical) {
+      p.text(label, TextStyle{9, 600, false}, rect.x + 2, rect.y, dim);
+      p.text(v, TextStyle{11, 600, true}, rect.x + 2, rect.y + 11, fg);
+      p.fill_rrect({rect.x + 2, rect.y + rect.h - 4, rect.w - 4, 3}, 1.5f, track);
+      p.fill_rrect({rect.x + 2, rect.y + rect.h - 4, std::max(3.f, (rect.w - 4) * value), 3}, 1.5f, fg);
+    } else {
+      p.text(label, TextStyle{10, 600, false}, rect.x, rect.y, dim);
+      p.text(v, TextStyle{10, 600, true}, rect.x + rect.w - 26, rect.y, fg);
+      p.fill_rrect({rect.x, rect.y + rect.h - 4, rect.w, 3}, 1.5f, track);
+      p.fill_rrect({rect.x, rect.y + rect.h - 4, std::max(3.f, rect.w * value), 3}, 1.5f, fg);
+    }
+  }
+};
+
+std::unique_ptr<Widget> mod_sysmon(ModuleCtx& c) {
+  Shell& sh = c.sh;
+  const Theme& th = sh.theme;
+  auto box = std::make_unique<Box>(!c.vertical, c.vertical ? 4 : 10);
+  auto mk = [&](const char* lbl, Color col) {
+    auto m = std::make_unique<MeterW>();
+    m->label = lbl;
+    m->fg = col;
+    m->dim = th.text_dim;
+    m->track = th.text.with_alpha(0.12f);
+    m->vertical = c.vertical;
+    return m;
+  };
+  MeterW* cpu = box->add(mk("CPU", th.accent));
+  MeterW* mem = box->add(mk("RAM", th.ok));
+  struct Prev { unsigned long long idle = 0, total = 0; };
+  auto prev = std::make_shared<Prev>();
+  Box* raw = box.get();
+  auto sample = [cpu, mem, prev, raw] {
+    std::string t;
+    if (read_file("/proc/stat", t)) {
+      unsigned long long u, n, s, i, io, irq, sirq, st;
+      if (std::sscanf(t.c_str(), "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &u, &n, &s, &i, &io, &irq, &sirq, &st) == 8) {
+        unsigned long long idle = i + io, total = u + n + s + i + io + irq + sirq + st;
+        if (prev->total && total > prev->total) cpu->value = 1.f - float(idle - prev->idle) / float(total - prev->total);
+        prev->idle = idle;
+        prev->total = total;
+      }
+    }
+    mem->value = float(SysInfo::mem_percent()) / 100.f;
+    raw->invalidate();
+  };
+  sample();
+  auto id = sh.loop.add_timer(2000, 2000, sample, 500);
+  EventLoop* lp = &sh.loop;
+  on_destroy(*box, [lp, id] { lp->cancel_timer(id); });
+  return box;
+}
+
+std::unique_ptr<Widget> mod_bluetooth(ModuleCtx& c) {
+  Shell& sh = c.sh;
+  auto b = std::make_unique<Button>(true, 0);
+  b->radius = sh.theme.radius_small;
+  b->hover_bg = sh.theme.text.with_alpha(0.10f);
+  b->set_pad(5, 3);
+  auto* ic = b->add(std::make_unique<IconW>(Icon::Bluetooth, 17, sh.theme.text));
+  auto upd = [&sh, ic, raw = b.get()] {
+    raw->visible = sh.sys.has_bluetooth();
+    ic->set(sh.sys.bluetooth_enabled() ? Icon::Bluetooth : Icon::BluetoothOff);
+    ic->set_color(sh.sys.bluetooth_connected() > 0 ? sh.theme.accent : sh.sys.bluetooth_enabled() ? sh.theme.text : sh.theme.text_dim);
+    raw->relayout();
+  };
+  upd();
+  b->on_click = [&sh] { sh.toggle_panel(); };
+  c.conns.add(sh.sys.bt_changed, upd);
+  return b;
+}
+
 std::unique_ptr<Widget> make_module(const std::string& name, ModuleCtx& c) {
   Shell& sh = c.sh;
   if (sh.cfg.module_hidden(name)) return nullptr;
@@ -480,6 +651,10 @@ std::unique_ptr<Widget> make_module(const std::string& name, ModuleCtx& c) {
   if (name == "notif_bell") return mod_bell(c);
   if (name == "sprite") return mod_sprite(c);
   if (name == "dock") return mod_dock(c);
+  if (name == "clock_big") return mod_clock_big(c);
+  if (name == "media") return mod_media(c);
+  if (name == "sysmon") return mod_sysmon(c);
+  if (name == "bluetooth") return mod_bluetooth(c);
   if (name == "cc_btn") return mod_icon_button(c, Icon::Settings, [&sh] { sh.toggle_panel(); });
   if (name == "launcher_btn") return mod_icon_button(c, Icon::Grid, [&sh] { sh.toggle_launcher(); });
   if (name == "power_btn") return mod_icon_button(c, Icon::Power, [&sh] { sh.toggle_panel(); });
@@ -571,7 +746,7 @@ void BarManager::make(Output& o, const BarSpec& spec) {
   auto root = std::make_unique<BarRoot>();
   root->vertical = vertical;
   root->pill = pill;
-  root->pad = pill ? 8 : 10;
+  root->pad = pill ? (spec.thickness >= 50 ? 18 : 10) : 10;
   root->cross_pad = pill ? 8 : 3;
   root->gap = 14;
   root->bg = th.bg;

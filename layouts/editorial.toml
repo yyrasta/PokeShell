@@ -1,0 +1,32 @@
+id = "editorial"
+title = "Segmented Editorial"
+# big clock in the middle, now-playing on the right, window title beside the workspaces
+[[bar]]
+id = "ed-left"
+edge = "top"
+thickness = 60
+margin = [8, 0, 0, 10]
+length = "auto"
+align = "start"
+style = "pill"
+start = ["launcher_btn", "workspaces", "window_title"]
+[[bar]]
+id = "ed-center"
+edge = "top"
+thickness = 60
+margin = [8, 0, 0, 0]
+length = "auto"
+align = "center"
+style = "pill"
+exclusive = false
+center = ["clock_big"]
+[[bar]]
+id = "ed-right"
+edge = "top"
+thickness = 60
+margin = [8, 10, 0, 0]
+length = "auto"
+align = "end"
+style = "pill"
+exclusive = false
+end = ["media", "network", "bluetooth", "volume", "battery", "notif_bell", "cc_btn"]

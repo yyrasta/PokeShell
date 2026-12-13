@@ -14,6 +14,7 @@
 #include "ui/anim.hpp"
 #include "ui/design.hpp"
 #include "services/audio.hpp"
+#include "services/mpris.hpp"
 #include "services/battery.hpp"
 #include "services/compositor.hpp"
 #include "services/notifd.hpp"
@@ -70,6 +71,7 @@ class Shell {
   Audio audio;
   NotifD notifd;
   SysInfo sys;
+  Mpris mpris{loop};
   Apps apps;
   IpcServer ipc;
   bool dnd = false;

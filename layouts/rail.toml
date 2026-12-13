@@ -1,0 +1,13 @@
+id = "rail"
+title = "Vertical Rail"
+# one tall capsule on the left edge: workspaces on top, system meters and clock at the bottom
+[[bar]]
+id = "rail"
+edge = "left"
+thickness = 60
+margin = [10, 0, 10, 10]
+length = "full"
+style = "pill"
+start = ["sprite", "launcher_btn", "workspaces"]
+center = ["media"]
+end = ["sysmon", "network", "bluetooth", "volume", "battery", "clock", "notif_bell", "cc_btn"]

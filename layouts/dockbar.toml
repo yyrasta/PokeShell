@@ -1,0 +1,14 @@
+id = "dockbar"
+title = "Bottom Dock Bar"
+# a single floating bar at the bottom: launcher, workspaces, running apps, then media and indicators
+[[bar]]
+id = "dockbar"
+edge = "bottom"
+thickness = 52
+margin = [0, 0, 8, 0]
+length = "auto"
+align = "center"
+style = "pill"
+start = ["launcher_btn", "workspaces"]
+center = ["dock"]
+end = ["media", "sysmon", "network", "bluetooth", "volume", "battery", "clock", "cc_btn"]

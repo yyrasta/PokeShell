@@ -53,7 +53,7 @@ struct Layout {
 
 struct Config {
   std::string theme = "catppuccin-mocha";
-  std::string layout = "island";
+  std::string layout = "capsule";
   std::string wallpaper;            // empty => theme default
   bool wallpaper_enabled = true;
   bool blur = true;

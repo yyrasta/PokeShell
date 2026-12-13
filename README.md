@@ -77,6 +77,16 @@ All art is original. No Nintendo/Pokémon assets.
 
 </div>
 
+### Four bar profiles
+
+| Floating Capsule (default) | Segmented Editorial |
+|---|---|
+| <img src="https://raw.githubusercontent.com/yyrasta/PokeShell/main/docs/screenshots/profile-capsule.jpg" width="100%"> | <img src="https://raw.githubusercontent.com/yyrasta/PokeShell/main/docs/screenshots/profile-editorial.jpg" width="100%"> |
+| **Vertical Rail** | **Bottom Dock Bar** |
+| <img src="https://raw.githubusercontent.com/yyrasta/PokeShell/main/docs/screenshots/profile-rail.jpg" width="100%"> | <img src="https://raw.githubusercontent.com/yyrasta/PokeShell/main/docs/screenshots/profile-dockbar.jpg" width="100%"> |
+
+Switch with `pokeshell ctl layout set name=capsule|editorial|rail|dockbar`. New modules: `clock_big`, `media` (any MPRIS player, event driven; bind media keys to `pokeshell ctl media playpause|next|previous`), `sysmon` (CPU/RAM; the only module with a 2 s timer, and only in layouts that include it) and `bluetooth`.
+
 ## 🚀 Quick start (3 commands)
 
 You need **Hyprland**, **git**, and a normal user account with `sudo`. Then:

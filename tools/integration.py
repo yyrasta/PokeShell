@@ -30,6 +30,7 @@ def check(name, cond, extra=""):
     if not cond: fails += 1
 def settle(t=0.35): time.sleep(t)
 
+ipc("layout.set", name="island"); settle(0.8)
 st = ipc("status")["data"]
 check("status: 3 island bars, compositor connected", st["bars"] == 3 and st["compositor_connected"] is True and st["compositor"] == ("niri" if NIRI else "hyprland"), st)
 check("status: output 1366x768", st["outputs"][0]["width"] == 1366)
@@ -121,7 +122,7 @@ check("control centre has interactive buttons", len(chips) >= 10, len(chips))
 ipc("panel.close")
 
 # --- theme / layout switching rebuilds the UI --------------------------------------------------------------------------
-for lay, nbars in (("dock", 2), ("sidebar", 1), ("minimal", 1), ("island", 3)):
+for lay, nbars in (("dock", 2), ("sidebar", 1), ("minimal", 1), ("island", 3), ("capsule", 3), ("editorial", 3), ("rail", 1), ("dockbar", 1)):
     ipc("layout.set", name=lay); settle(0.5)
     st = ipc("status")["data"]
     check(f"layout {lay}: {nbars} bar surface(s)", st["layout"] == lay and st["bars"] == nbars, st["bars"])

@@ -57,7 +57,7 @@ TEST_CASE("config: defaults, overrides, clamping, syntax errors") {
   Config c;
   std::string err;
   CHECK(parse_config("", c, err));
-  CHECK(c.layout == "island");
+  CHECK(c.layout == "capsule");
   CHECK(parse_config("[general]\ntheme='tidepool'\nlayout='dock'\n[effects]\nsprite_period_ms = 5\n", c, err));
   CHECK(c.theme == "tidepool");
   CHECK(c.layout == "dock");
