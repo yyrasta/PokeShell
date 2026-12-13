@@ -81,6 +81,9 @@ struct Config {
   float bar_scale = 1;                     // bar thickness multiplier
   float panel_scale = 1;                   // launcher / control center / toast size multiplier
   bool shadows = true;
+  int backdrop_blur = 60;                  // 0..100: blur of the wallpaper behind open overlays
+  int backdrop_dim = 35;                   // 0..100: darkening of that backdrop
+  int backdrop_tint = 0;                   // 0..100: accent tint strength
   // keys the settings app has written; only these are serialized, so hand-written config.toml values survive
   std::set<std::string> gui_keys;
   bool module_hidden(const std::string& m) const {

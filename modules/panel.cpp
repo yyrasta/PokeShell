@@ -70,12 +70,14 @@ void ControlCenter::destroy() {
   surf_.reset();
   catcher_.reset();
   closing_ = false;
+  sh_.backdrop_sync();
 }
 
 void ControlCenter::close() {
   if (!surf_ || closing_) return;
   closing_ = true;
   catcher_.reset();
+  sh_.backdrop_sync();
   sh_.fade(surf_.get(), false, [this] { sh_.loop.defer([this] { destroy(); }); });
 }
 

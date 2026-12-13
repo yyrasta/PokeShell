@@ -212,7 +212,8 @@ if NIRI:
 
 # ---- overlay manager: every transition, repeated, no stale surfaces ----
 def overlay(): return ipc("overlay.status")["data"]
-def surfs(): return set(k for k in ipc("test.surfaces")["data"] if not k.startswith("bar:") and not k.startswith("catcher:"))
+def surfs(): return set(k for k in ipc("test.surfaces")["data"] if not k.startswith("bar:") and not k.startswith("catcher:") and k != "backdrop")
+def backdrop(): return ipc("test.surfaces")["data"].get("backdrop")
 def catchers(): return set(k for k in ipc("test.surfaces")["data"] if k.startswith("catcher:"))
 for a_cmd, a_name, b_cmd, b_name in (("launcher.open", "launcher", "panel.toggle", "panel"), ("panel.toggle", "panel", "settings.open", "settings"),
                                       ("settings.open", "settings", "launcher.open", "launcher"), ("launcher.open", "launcher", "settings.open", "settings"),
@@ -221,13 +222,16 @@ for a_cmd, a_name, b_cmd, b_name in (("launcher.open", "launcher", "panel.toggle
     ipc(a_cmd); settle(0.5)
     check(f"{a_name} opens", overlay() == a_name, overlay())
     ipc(b_cmd); settle(0.6)
+    check(f"{a_name} -> {b_name}: backdrop stays up, exactly one", backdrop() == "visible", backdrop())
     check(f"{a_name} -> {b_name}: previous overlay is gone", overlay() == b_name and surfs() == {b_name} and catchers() <= {"catcher:" + b_name}, (overlay(), surfs(), catchers()))
 ipc("overlay.close"); settle(0.6)
+check("closing removes the backdrop", backdrop() is None, backdrop())
 check("closing leaves no overlay surface or input catcher", overlay() == "none" and surfs() == set() and catchers() == set(), (overlay(), surfs(), catchers()))
 for i in range(12):
     ipc(["launcher.toggle", "panel.toggle", "settings.toggle"][i % 3]); settle(0.12)
 settle(0.8)
 ipc("overlay.close"); settle(0.8)
+check("12 rapid toggles: no stale backdrop", backdrop() is None, backdrop())
 check("12 rapid toggles: no stale surfaces or catchers", overlay() == "none" and surfs() == set() and catchers() == set(), (overlay(), surfs(), catchers()))
 ipc("launcher.toggle"); settle(0.4); ipc("launcher.toggle"); settle(0.6)
 check("same overlay twice toggles closed", overlay() == "none")

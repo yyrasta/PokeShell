@@ -15,6 +15,7 @@
 #include <ctime>
 #include <set>
 
+#include "modules/backdrop.hpp"
 #include "modules/bar.hpp"
 #include "modules/launcher.hpp"
 #include "modules/overlays.hpp"
@@ -171,6 +172,7 @@ bool Shell::init() {
   theme = load_theme(paths, cfg.theme);
   apply_theme_overrides(theme, cfg);
   refresh_tokens();
+  if (backdrop_) backdrop_->invalidate();
   icons.set_theme(cfg.icon_theme);
   layout = scaled_layout(load_layout(paths, cfg.layout), cfg.bar_scale);
   text_init(theme.font_ui, font_files(paths));
@@ -345,7 +347,20 @@ Shell::OverlayKind Shell::active_overlay() const {
   return OverlayKind::None;
 }
 
+Backdrop& Shell::backdrop() {
+  if (!backdrop_) backdrop_ = std::make_unique<Backdrop>(*this);
+  return *backdrop_;
+}
+void Shell::backdrop_sync() {
+  if (active_overlay() == OverlayKind::None) {
+    if (backdrop_) backdrop_->hide();
+  } else {
+    backdrop().show();
+  }
+}
+
 void Shell::dismiss_overlays_except(OverlayKind keep) {
+  backdrop().show();  // before the new overlay's own surfaces exist, so they stack above it
   // Deferred one loop turn: the caller is often a click handler inside the overlay being dismissed, and destroying a
   // widget tree from its own callback is a use-after-free. The new overlay is not touched, so ordering is safe.
   loop.defer([this, keep] {
@@ -376,6 +391,7 @@ bool Shell::set_theme(const std::string& name) {
   text_set_family(theme.font_ui);
   sprites.load(paths, theme.sprite_pack);
   cfg.wallpaper.clear();  // a theme brings its own wallpaper
+  if (backdrop_) backdrop_->invalidate();
   save_state();
   loop.defer([this] { rebuild_ui(); });
   return true;
@@ -405,6 +421,7 @@ bool Shell::set_wallpaper(const std::string& path) {
   cfg.wallpaper = path;
   save_state();
   if (wallpaper_) wallpaper_->build();
+  if (backdrop_) backdrop_->invalidate();
   return true;
 }
 
@@ -666,6 +683,14 @@ void Shell::register_ipc() {
     settings_changed(k == "bar_scale" ? "bar_scale" : k == "panel_scale" ? "panel_scale" : "font_scale");
     return Json(true);
   });
+  // `pokeshell ctl ui.backdrop blur=0..100 dim=0..100 tint=0..100` (any subset)
+  ipc.on("ui.backdrop", [this](const Json& a) {
+    if (a["blur"].is_num()) cfg.backdrop_blur = std::clamp(int(a["blur"].as_num()), 0, 100), cfg.gui_keys.insert("backdrop_blur");
+    if (a["dim"].is_num()) cfg.backdrop_dim = std::clamp(int(a["dim"].as_num()), 0, 100), cfg.gui_keys.insert("backdrop_dim");
+    if (a["tint"].is_num()) cfg.backdrop_tint = std::clamp(int(a["tint"].as_num()), 0, 100), cfg.gui_keys.insert("backdrop_tint");
+    settings_changed(nullptr, false);
+    return Json(true);
+  });
   ipc.on("overlay.status", [this](const Json&) {
     static const char* names[] = {"none", "launcher", "panel", "settings"};
     return Json(names[int(active_overlay())]);
@@ -756,6 +781,7 @@ void Shell::register_ipc() {
     // full-screen input catchers must exist only while their overlay is open (stale ones would block the desktop)
     if (launcher_ && launcher_->has_catcher()) o.set("catcher:launcher", Json("fullscreen"));
     if (panel_ && panel_->has_catcher()) o.set("catcher:panel", Json("fullscreen"));
+    if (backdrop_ && backdrop_->has_surface()) o.set("backdrop", Json(backdrop_->visible() ? "visible" : "fading"));
     for (const char* n : {"launcher", "panel", "settings", "osd", "toast"})
       if (Surface* s = find(n)) o.set(n, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));
     if (bars_)

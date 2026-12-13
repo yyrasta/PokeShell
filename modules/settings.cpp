@@ -301,11 +301,13 @@ void Settings::destroy() {
   if (surf_) sh_.unfade(surf_.get());
   surf_.reset();
   closing_ = false;
+  sh_.backdrop_sync();
 }
 
 void Settings::close() {
   if (!surf_ || closing_) return;
   closing_ = true;
+  sh_.backdrop_sync();
   sh_.fade(surf_.get(), false, [this] { sh_.loop.defer([this] { destroy(); }); });
 }
 
@@ -468,6 +470,56 @@ std::unique_ptr<Box> Settings::build_root() {
         sh.cfg.*field = scale_from_pct(p, rng);
         sh.settings_changed(k);
       }
+    };
+    box->adopt(mkbtn("−", -5));
+    box->adopt(std::move(sl));
+    box->adopt(mkbtn("+", +5));
+    box->adopt(std::move(val));
+    return setting_row(c, label, desc, std::move(box));
+  };
+
+  // 0..100 integer percentage (backdrop blur / dim / tint). Applies without rebuilding the shell UI.
+  auto int_pct_row = [&](const char* label, const char* desc, int cur, const char* key, int Config::*field) {
+    const int p0 = std::clamp(cur, 0, 100);
+    auto box = std::make_unique<Box>(true, ds.sp2);
+    auto val = std::make_unique<Label>(std::to_string(p0) + "%", TextStyle{12, 600, true}, th.text);
+    val->max_w = 60;
+    val->center = true;
+    Label* vl = val.get();
+    auto sl = std::make_unique<Slider>();
+    sl->track = th.text.with_alpha(0.14f);
+    sl->fill = th.accent;
+    sl->knob = th.dark ? Color{1, 1, 1, 1} : th.surface;
+    sl->height = ds.slider_h;
+    sl->knob_r = ds.knob_r;
+    sl->min_w = 130;
+    sl->value = p0 / 100.f;
+    Slider* slp = sl.get();
+    const char* k = key;
+    auto apply = [&sh, k, field](int v) {
+      sh.cfg.*field = std::clamp(v, 0, 100);
+      sh.settings_changed(k, false);
+    };
+    sl->on_change = [vl, apply](float v, bool final) {
+      const int p = int(std::round(v * 100.f));
+      vl->set_text(std::to_string(p) + "%");
+      if (final) apply(p);
+    };
+    auto mkbtn = [&](const char* txt, int delta) {
+      auto b = std::make_unique<Button>(true, 0);
+      b->set_pad(ds.sp3, ds.sp1);
+      b->radius = ds.r_sm;
+      b->bg = th.surface_hi.with_alpha(0.8f);
+      b->hover_bg = th.text.with_alpha(ds.hover_alpha * 1.5f);
+      b->add(std::make_unique<Label>(txt, ds.title, th.text));
+      b->on_click = [&sh, vl, slp, apply, delta, field] {
+        const int v = std::clamp(sh.cfg.*field + delta, 0, 100);
+        vl->set_text(std::to_string(v) + "%");
+        slp->value = v / 100.f;
+        slp->invalidate();
+        apply(v);
+      };
+      return b;
     };
     box->adopt(mkbtn("−", -5));
     box->adopt(std::move(sl));
@@ -738,6 +790,9 @@ std::unique_ptr<Box> Settings::build_root() {
         sh.cfg.icon_theme = n;
         sh.settings_changed("icon_theme");
       })));
+      add(int_pct_row("Backdrop blur", "Wallpaper blur behind the launcher, panel and settings", cfg.backdrop_blur, "backdrop_blur", &Config::backdrop_blur));
+      add(int_pct_row("Backdrop dim", "How dark the backdrop gets", cfg.backdrop_dim, "backdrop_dim", &Config::backdrop_dim));
+      add(int_pct_row("Backdrop tint", "Accent colour wash over the backdrop", cfg.backdrop_tint, "backdrop_tint", &Config::backdrop_tint));
       break;
     }
     case 1: {  // Surfaces

@@ -60,7 +60,7 @@ void Launcher::open() {
               ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
   cs.exclusive = -1;
   cs.pixel_catcher = true;
-  cs.catcher_alpha = th.dark ? 0x38000000u : 0x22000000u;
+  cs.catcher_alpha = 0;  // the Backdrop provides the dim; this surface only catches clicks
   cs.output = out;
   catcher_->on_raw_pointer = [this](const PtrEvent& e) {
     if (e.type == PtrEvent::Press) sh_.loop.defer([this] { close(); });
@@ -183,12 +183,14 @@ void Launcher::destroy() {
   rows_.clear();
   closing_ = false;
   sh_.apps.save_usage(sh_.paths.user_data + "/usage.txt");
+  sh_.backdrop_sync();
 }
 
 void Launcher::close() {
   if (!card_ || closing_) return;
   closing_ = true;
   catcher_.reset();  // input goes straight through while fading out
+  sh_.backdrop_sync();
   sh_.fade(card_.get(), false, [this] { sh_.loop.defer([this] { destroy(); }); });
 }
 

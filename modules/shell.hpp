@@ -33,6 +33,7 @@ class Osd;
 class Toasts;
 class Settings;
 class WallpaperManager;
+class Backdrop;
 
 // Loads app icons (PNG, and SVG through librsvg when available) on demand, rendered once to a small ARGB surface at
 // 2x the logical size. Missing icons are remembered as nulls.
@@ -95,6 +96,8 @@ class Shell {
   OverlayKind active_overlay() const;
   // Called by an overlay at the start of open(): every OTHER overlay is removed immediately (no fade overlap).
   void dismiss_overlays_except(OverlayKind keep);
+  Backdrop& backdrop();
+  void backdrop_sync();  // hide the backdrop when no overlay is open
   void close_active_overlay();  // animated, for Escape-like requests from outside
   void toggle_settings();
   void open_settings(int page = -1);
@@ -136,6 +139,7 @@ class Shell {
   std::unique_ptr<Toasts> toasts_;
   std::unique_ptr<Settings> settings_;
   std::unique_ptr<WallpaperManager> wallpaper_;
+  std::unique_ptr<Backdrop> backdrop_;
   std::unordered_map<Surface*, uint64_t> fades_;
   EventLoop::TimerId minute_timer_ = 0, sprite_timer_ = 0;
   int minute_users_ = 0, sprite_users_ = 0;

@@ -108,6 +108,9 @@ bool parse_config(const std::string& src, Config& c, std::string& err) {
     f("font_scale", c.font_scale); f("anim_speed", c.anim_speed); f("bar_scale", c.bar_scale);
     f("panel_scale", c.panel_scale); f("radius", c.radius); f("opacity", c.opacity);
     get<bool>(*u, "shadows", c.shadows);
+    get<int>(*u, "backdrop_blur", c.backdrop_blur);
+    get<int>(*u, "backdrop_dim", c.backdrop_dim);
+    get<int>(*u, "backdrop_tint", c.backdrop_tint);
     get<std::string>(*u, "accent", c.accent);
     get<std::string>(*u, "workspace_style", c.ws_style);
     get<std::string>(*u, "icon_theme", c.icon_theme);
@@ -247,11 +250,17 @@ bool parse_state(const std::string& src, Config& c, bool& dnd, std::string& err)
     }
   }
   get<bool>(t, "shadows", c.shadows); note("shadows");
+  get<int>(t, "backdrop_blur", c.backdrop_blur); note("backdrop_blur");
+  get<int>(t, "backdrop_dim", c.backdrop_dim); note("backdrop_dim");
+  get<int>(t, "backdrop_tint", c.backdrop_tint); note("backdrop_tint");
   c.font_scale = scale_clamp(c.font_scale, kFontScaleRange);
   c.anim_speed = std::clamp(c.anim_speed, 0.f, 3.f);
   c.bar_scale = scale_clamp(c.bar_scale, kBarScaleRange);
   c.panel_scale = scale_clamp(c.panel_scale, kPanelScaleRange);
   c.sprite_period_ms = std::clamp(c.sprite_period_ms, 250, 10000);
+  c.backdrop_blur = std::clamp(c.backdrop_blur, 0, 100);
+  c.backdrop_dim = std::clamp(c.backdrop_dim, 0, 100);
+  c.backdrop_tint = std::clamp(c.backdrop_tint, 0, 100);
   c.toast_timeout_ms = std::clamp(c.toast_timeout_ms, 1000, 60000);
   c.osd_timeout_ms = std::clamp(c.osd_timeout_ms, 300, 10000);
   if (c.radius >= 0) c.radius = std::clamp(c.radius, 0.f, 32.f);
@@ -285,6 +294,9 @@ std::string serialize_state(const Config& c, bool dnd) {
   if (has("bar_scale")) t.insert("bar_scale", double(c.bar_scale));
   if (has("panel_scale")) t.insert("panel_scale", double(c.panel_scale));
   if (has("shadows")) t.insert("shadows", c.shadows);
+  if (has("backdrop_blur")) t.insert("backdrop_blur", c.backdrop_blur);
+  if (has("backdrop_dim")) t.insert("backdrop_dim", c.backdrop_dim);
+  if (has("backdrop_tint")) t.insert("backdrop_tint", c.backdrop_tint);
   if (has("hidden_modules")) {
     toml::array a;
     for (auto& m : c.hidden_modules) a.push_back(m);
