@@ -18,6 +18,7 @@
 #include "services/battery.hpp"
 #include "services/hypr.hpp"
 #include "services/niri.hpp"
+#include "services/niricfg.hpp"
 #include "services/notifd.hpp"
 
 using namespace ps;
@@ -347,4 +348,87 @@ TEST_CASE("niri: event stream state machine") {
   n.handle_event_line("not json");           // must not throw
   n.handle_event_line(R"({"SomethingNew":{}})");  // unknown events ignored
   CHECK(n.workspaces().size() == 3);
+}
+
+TEST_CASE("niricfg: schema, render and parse round trip") {
+  auto d = niri_defaults();
+  auto text = niri_render(d);
+  CHECK(text.find("gaps 16") != std::string::npos);
+  CHECK(text.find("focus-ring {") != std::string::npos);
+  CHECK(text.find("prefer-no-csd") == std::string::npos);
+  d["gaps"] = "24";
+  d["no_csd"] = "true";
+  d["ring_on"] = "false";
+  d["ring_active"] = "#ff8800";
+  auto t2 = niri_render(d);
+  CHECK(t2.find("gaps 24") != std::string::npos);
+  CHECK(t2.find("prefer-no-csd") != std::string::npos);
+  CHECK(t2.find("focus-ring { off; }") != std::string::npos);
+  auto back = niri_parse(t2);
+  CHECK(back["gaps"] == "24");
+  CHECK(back["ring_active"] == "#ff8800");
+  // invalid values never reach the file
+  NiriValues bad = {{"gaps", "999"}, {"ring_active", "red; }}\" evil"}, {"center_focused", "sideways"}};
+  auto t3 = niri_render(bad);
+  CHECK(t3.find("999") == std::string::npos);
+  CHECK(t3.find("evil") == std::string::npos);
+  CHECK(t3.find("sideways") == std::string::npos);
+  // balanced braces in every render
+  CHECK(std::count(t3.begin(), t3.end(), '{') == std::count(t3.begin(), t3.end(), '}'));
+}
+
+TEST_CASE("niricfg: apply / validate / backup / rollback / restore / include") {
+  char tmpl[] = "/tmp/ps-niricfg-XXXXXX";
+  std::string root = mkdtemp(tmpl);
+  std::string cfg = root + "/niri", bk = root + "/bk";
+  mkdir(cfg.c_str(), 0755);
+  NiriConfigStore st(cfg, bk, std::string(getenv("PS_SRC") ? getenv("PS_SRC") : ".") + "/tools/fake_niri_bin.sh");
+  // 1) first apply: validated and written, no previous file => no backup
+  auto r = st.apply({{"gaps", "20"}});
+  REQUIRE(r.ok);
+  CHECK(r.validated);
+  CHECK(r.backup.empty());
+  CHECK(st.load()["gaps"] == "20");
+  // 2) second apply makes a backup of the first
+  r = st.apply({{"gaps", "30"}});
+  REQUIRE(r.ok);
+  CHECK_FALSE(r.backup.empty());
+  CHECK(st.load()["gaps"] == "30");
+  // 3) out of range / unknown rejected, file untouched
+  CHECK_FALSE(st.apply({{"gaps", "500"}}).ok);
+  CHECK_FALSE(st.apply({{"nonsense", "1"}}).ok);
+  CHECK(st.load()["gaps"] == "30");
+  // 4) niri reload failed -> rollback restores the previous values
+  CHECK(st.pending());
+  CHECK(st.rollback());
+  CHECK(st.load()["gaps"] == "20");
+  CHECK_FALSE(st.pending());
+  // 5) restore from a backup
+  auto names = st.backups();
+  REQUIRE_FALSE(names.empty());
+  std::string err;
+  CHECK_FALSE(st.restore("../../etc/passwd", &err));
+  CHECK(st.restore(names.front(), &err));
+  // 6) missing validator: nothing written
+  NiriConfigStore nov(cfg, bk, "/nonexistent/niri-bin");
+  auto nr = nov.apply({{"gaps", "5"}});
+  CHECK_FALSE(nr.ok);
+  CHECK(nr.error.find("cannot validate") != std::string::npos);
+  CHECK(st.load()["gaps"] != "5");
+  // 7) include: never touches config.kdl until asked; backs it up first; idempotent; keeps user content byte for byte
+  CHECK(st.include_state() == NiriConfigStore::Include::NoConfig);
+  const std::string mine = "// my config\ninput { keyboard { xkb { layout \"us\" } } }\n";
+  write_file_atomic(cfg + "/config.kdl", mine);
+  CHECK(st.include_state() == NiriConfigStore::Include::Missing);
+  CHECK(st.enable_include(&err));
+  CHECK(st.include_state() == NiriConfigStore::Include::Present);
+  std::string after;
+  read_file(cfg + "/config.kdl", after);
+  CHECK(after.rfind(mine, 0) == 0);
+  CHECK(st.enable_include(&err));
+  std::string again;
+  read_file(cfg + "/config.kdl", again);
+  CHECK(again == after);
+  std::string rm = "rm -rf " + root;
+  (void)!system(rm.c_str());
 }

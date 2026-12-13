@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "modules/shell.hpp"
+#include "services/niri.hpp"
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -214,6 +215,27 @@ bool Shell::init() {
   if (!ipc.start(ipc_socket_path())) return false;
   rebuild_ui();
   comp().reloaded.connect([this] { reload(); });
+  {
+    std::string dir;
+    if (const char* c = getenv("NIRI_CONFIG"); c && *c) dir = std::string(c).substr(0, std::string(c).rfind('/'));
+    else if (const char* x = getenv("XDG_CONFIG_HOME"); x && *x) dir = std::string(x) + "/niri";
+    else if (const char* h = getenv("HOME")) dir = std::string(h) + "/.config/niri";
+    const char* bin = getenv("PS_NIRI_BIN");
+    std::string state_dir = paths.state_file.substr(0, paths.state_file.rfind('/'));
+    niricfg = std::make_unique<NiriConfigStore>(dir, state_dir + "/backups", bin && *bin ? bin : "niri");
+    if (auto* n = dynamic_cast<Niri*>(comp_.get()))
+      n->config_loaded.connect([this, n] {
+        if (!niricfg->pending()) return;
+        if (!n->config_failed()) {
+          niricfg->confirm();
+          LOGI("niri", "config reload accepted");
+          return;
+        }
+        std::string err;
+        if (niricfg->rollback(&err)) LOGW("niri", "niri rejected the new config, previous pokeshell.kdl restored");
+        else LOGE("niri", "niri rejected the new config and rollback failed: %s", err.c_str());
+      });
+  }
   return true;
 }
 
@@ -526,6 +548,65 @@ void Shell::register_ipc() {
       return Json(true);
     });
   }
+  // ---- niri managed config (see services/niricfg.hpp) ----
+  ipc.on("niri.get", [this](const Json&) {
+    Json out;
+    auto v = niricfg->load();
+    Json vals, schema;
+    for (auto& [k, val] : v) vals.set(k, val);
+    for (auto& f : niri_schema()) {
+      Json j;
+      j.set("key", f.key);
+      j.set("group", f.group);
+      j.set("label", f.label);
+      j.set("default", f.def);
+      j.set("note", f.note);
+      static const char* kinds[] = {"bool", "int", "float", "enum", "color"};
+      j.set("kind", kinds[f.kind]);
+      if (f.kind == NiriField::Int || f.kind == NiriField::Float) {
+        j.set("min", f.min);
+        j.set("max", f.max);
+      }
+      if (f.kind == NiriField::Enum) j.set("choices", f.choices);
+      schema.push(j);
+    }
+    out.set("values", vals);
+    out.set("schema", schema);
+    out.set("path", niricfg->managed_path());
+    auto inc = niricfg->include_state();
+    out.set("include", inc == NiriConfigStore::Include::Present ? "present" : inc == NiriConfigStore::Include::Missing ? "missing" : "no-config");
+    return out;
+  });
+  ipc.on("niri.set", [this](const Json& a) {
+    NiriValues in;
+    for (auto& [k, val] : a.obj()) {
+      if (val.is_bool()) in[k] = val.as_bool() ? "true" : "false";
+      else if (val.is_num()) {
+        char b[32];
+        std::snprintf(b, sizeof b, "%g", val.as_num());
+        in[k] = b;
+      } else in[k] = val.as_str();
+    }
+    auto r = niricfg->apply(in);
+    if (!r.ok) throw std::runtime_error(r.error);
+    Json out;
+    out.set("applied", true);
+    out.set("validated", r.validated);
+    out.set("backup", r.backup);
+    out.set("include", niricfg->include_state() == NiriConfigStore::Include::Present ? "present" : "missing");
+    return out;
+  });
+  ipc.on("niri.backups", [this](const Json&) { return str_list(niricfg->backups()); });
+  ipc.on("niri.restore", [this](const Json& a) {
+    std::string err;
+    if (!niricfg->restore(a["name"].as_str(), &err)) throw std::runtime_error(err);
+    return Json(true);
+  });
+  ipc.on("niri.include", [this](const Json&) {
+    std::string err;
+    if (!niricfg->enable_include(&err)) throw std::runtime_error(err);
+    return Json(true);
+  });
   ipc.on("panel.toggle", [this](const Json&) { toggle_panel(); return Json(true); });
   ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
   ipc.on("settings.toggle", [this](const Json&) { toggle_settings(); return Json(true); });

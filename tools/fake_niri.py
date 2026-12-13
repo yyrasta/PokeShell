@@ -50,10 +50,29 @@ def handle(req):
         return {"Ok": "Handled"}
     return {"Err": "unsupported request in fake niri"}
 
+cfgdir = os.path.dirname(os.environ.get("NIRI_CONFIG", "")) or None
+managed = os.path.join(cfgdir, "pokeshell.kdl") if cfgdir else None
+last_mtime = None
+def check_config():
+    """Mimic niri's live reload: emit ConfigLoaded when pokeshell.kdl changes; 'failed' if it contains `gaps 33`
+    (a stand-in for an error niri finds but `niri validate` on the candidate cannot)."""
+    global last_mtime
+    if not managed: return
+    try: m = os.stat(managed).st_mtime_ns
+    except FileNotFoundError: m = None
+    if m != last_mtime:
+        first = last_mtime is None
+        last_mtime = m
+        if first or m is None: return
+        failed = "gaps 33" in open(managed).read()
+        log.write(json.dumps({"ConfigReload": {"failed": failed}}) + "\n"); log.flush()
+        emit({"ConfigLoaded": {"failed": failed}})
+
 print("fake niri ready", flush=True)
 bufs = {}
 while True:
-    for key, _ in sel.select(timeout=1):
+    check_config()
+    for key, _ in sel.select(timeout=0.25):
         if key.data == "srv":
             c, _ = srv.accept(); c.setblocking(False); sel.register(c, selectors.EVENT_READ, "cli"); bufs[c] = b""
             continue

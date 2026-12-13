@@ -15,6 +15,7 @@
 #include "ui/design.hpp"
 #include "services/audio.hpp"
 #include "services/mpris.hpp"
+#include "services/niricfg.hpp"
 #include "services/battery.hpp"
 #include "services/compositor.hpp"
 #include "services/notifd.hpp"
@@ -72,6 +73,7 @@ class Shell {
   NotifD notifd;
   SysInfo sys;
   Mpris mpris{loop};
+  std::unique_ptr<NiriConfigStore> niricfg;  // only meaningful on niri; created in init()
   Apps apps;
   IpcServer ipc;
   bool dnd = false;

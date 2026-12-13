@@ -135,6 +135,25 @@ check("OSD shows", ipc("osd.show", kind="volume", value=0.4)["ok"]); settle(0.3)
 check("OSD surface exists", "osd" in ipc("test.surfaces")["data"])
 time.sleep(1.8)
 check("OSD auto-hides", "osd" not in ipc("test.surfaces")["data"])
+
+if NIRI:
+    import re as _re
+    home = _re.search(r"HOME=(\S+)", open("/tmp/ps-env.sh").read()).group(1)
+    cfgd = f"{home}/.config/niri"
+    os.makedirs(cfgd, exist_ok=True)
+    mine = "// my config\ninput { }\n"
+    open(f"{cfgd}/config.kdl", "w").write(mine)
+    r = ipc("niri.set", gaps="21", ring_active="#ff8800")
+    check("niri.set applies and validates", r.get("data", {}).get("validated") is True, r)
+    check("pokeshell.kdl written with value", "gaps 21" in open(f"{cfgd}/pokeshell.kdl").read())
+    check("config.kdl untouched by apply", open(f"{cfgd}/config.kdl").read() == mine)
+    check("invalid value rejected", "error" in ipc("niri.set", gaps="999") or ipc("niri.set", gaps="999").get("ok") is False)
+    check("file unchanged after rejection", "gaps 21" in open(f"{cfgd}/pokeshell.kdl").read())
+    ipc("niri.set", gaps="22"); settle(1.0)
+    ipc("niri.set", gaps="33"); settle(1.5)          # fake niri 'rejects' this one on reload
+    check("rollback after niri rejects reload", "gaps 22" in open(f"{cfgd}/pokeshell.kdl").read())
+    check("include added only on request, with backup", ipc("niri.include").get("data") is True and 'include "pokeshell.kdl"' in open(f"{cfgd}/config.kdl").read())
+    check("config.kdl keeps user content", open(f"{cfgd}/config.kdl").read().startswith(mine))
 check("shell still alive", ipc("ping")["data"] == "pong")
 print(f"\n{fails} failure(s)")
 sys.exit(1 if fails else 0)
