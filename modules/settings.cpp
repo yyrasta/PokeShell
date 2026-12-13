@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "modules/settings.hpp"
 
+#include <cairo.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -18,7 +19,11 @@ struct Page {
   Icon icon;
 };
 const Page kPages[] = {{"Appearance", Icon::Palette}, {"Surfaces", Icon::Layout}, {"Bar", Icon::Sliders}, {"Modules", Icon::Grid},
-                       {"Sizing", Icon::Settings},    {"Behavior", Icon::Check},  {"System", Icon::Power}};
+                       {"Sizing", Icon::Settings},    {"Behavior", Icon::Check},  {"System", Icon::Power},
+                       // niri pages: generated from services/niricfg.cpp's schema
+                       {"Layout", Icon::Layout},      {"Input", Icon::Gamepad},   {"Windows", Icon::Doc},   {"Backups", Icon::Folder}};
+// niri page index -> schema groups shown on it
+const std::vector<const char*> kNiriGroups[] = {{"Layout", "Focus ring", "Border"}, {"Keyboard", "Touchpad", "Mouse"}, {"Windows", "Animations", "Misc"}};
 constexpr int kNumPages = int(sizeof(kPages) / sizeof(kPages[0]));
 
 struct Mod {
@@ -64,6 +69,40 @@ struct Swatch : Widget {
     return e.type == PtrEvent::Press;
   }
   void hover_changed() override { invalidate(); }
+};
+
+
+// Vertical scroll viewport: lays its children out at their natural height, shifted by `scroll`, and clips drawing to
+// its own rect. Hit-testing is clipped for free because Widget::hit() requires the parent's rect to contain the point.
+struct VScroll : Box {
+  float scroll = 0, view_h = 300;
+  using Box::Box;
+  Size measure(Painter& p) override {
+    Size m = Box::measure(p);
+    return {m.w, view_h};
+  }
+  void layout(Rect r) override {
+    const float ch = Box::measure(null_painter()).h;
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, ch - r.h));
+    Box::layout({r.x, r.y - scroll, r.w, std::max(ch, r.h)});
+    rect = r;
+  }
+  void draw(Painter& p) override {
+    if (!visible || !rect.intersects(p.clip)) return;
+    cairo_save(p.cr);
+    cairo_rectangle(p.cr, rect.x, rect.y, rect.w, rect.h);
+    cairo_clip(p.cr);
+    draw_self(p);
+    for (auto& k : kids) k->draw(p);
+    cairo_restore(p.cr);
+  }
+  bool pointer(const PtrEvent& e) override {
+    if (e.type != PtrEvent::Scroll) return false;
+    scroll = std::max(0.f, scroll + (e.scroll > 0 ? 48.f : -48.f));
+    relayout();
+    invalidate();
+    return true;
+  }
 };
 
 // Builders -----------------------------------------------------------------------------------------------------------
@@ -145,7 +184,15 @@ std::unique_ptr<Widget> make_toggle(Ctx& c, bool on, std::function<void(bool)> f
   t->off_c = c.th.text.with_alpha(0.2f);
   t->knob = c.th.dark ? Color{1, 1, 1, 1} : c.th.surface;
   t->on_toggle = std::move(fn);
-  return t;
+  auto wrap = std::make_unique<Box>(true, 0);  // keeps the switch its natural size when the row grows taller
+  wrap->adopt(std::move(t));
+  return wrap;
+}
+
+std::string fmt_num(double v) {
+  char b[32];
+  std::snprintf(b, sizeof b, "%g", std::round(v * 1000) / 1000);
+  return b;
 }
 
 std::string pct(float v) { return std::to_string(int(std::lround(v * 100))) + "%"; }
@@ -163,6 +210,7 @@ void Settings::open(int page) {
   sh_.close_panel();
   const Tokens& ds = sh_.ds;
   surf_ = std::make_unique<Surface>(sh_.dpy, &sh_.theme);
+  search_ = nullptr;
   surf_->set_root(build_root());
   SurfaceSpec s;
   s.ns = "pokeshell-settings";
@@ -174,9 +222,15 @@ void Settings::open(int page) {
   s.output = sh_.dpy.outputs.empty() ? nullptr : sh_.dpy.outputs.front().get();
   surf_->on_key = [this](const KeyEvent& e) {
     if (e.sym == XKB_KEY_Escape) {
+      if (!query_.empty()) {
+        query_.clear();
+        sh_.loop.defer([this] { refresh(); });
+        return true;
+      }
       sh_.loop.defer([this] { close(); });
       return true;
     }
+    if (search_ && !e.ctrl && search_->key(e)) return true;
     if (e.ctrl && e.sym == XKB_KEY_Tab) { set_page((page_ + 1) % kNumPages); return true; }
     return false;
   };
@@ -211,6 +265,7 @@ void Settings::set_page(int p) {
 
 void Settings::refresh() {
   if (!surf_ || closing_) return;
+  search_ = nullptr;
   surf_->set_root(build_root());
   surf_->request_layout();
   if (sh_.cfg.blur) {
@@ -243,7 +298,30 @@ std::unique_ptr<Box> Settings::build_root() {
   side->set_pad(ds.sp3, ds.sp4);
   side->stretch = true;
   side->min_w = 176;
-  side->add(std::make_unique<Label>("SETTINGS", ds.caption, th.text_dim));
+  {
+    auto sb = std::make_unique<Box>(true, ds.sp2);
+    sb->set_pad(ds.sp2, ds.sp2);
+    sb->radius = ds.r_sm;
+    sb->bg = th.surface.with_alpha(0.55f);
+    sb->border = th.border;
+    sb->stretch = true;
+    sb->add(std::make_unique<IconW>(Icon::Search, ds.ic_sm, th.text_dim));
+    auto f = std::make_unique<TextField>();
+    f->placeholder = "Search settings";
+    f->style = TextStyle{12, 500};
+    f->color = th.text;
+    f->dim = th.text_dim;
+    f->caret = th.accent;
+    f->width = 100;
+    f->flex = 1;
+    f->set_text(query_);
+    search_ = sb->add(std::move(f));
+    search_->on_change = [this](const std::string& t) {
+      query_ = t;
+      sh_.loop.defer([this] { refresh(); });
+    };
+    side->adopt(std::move(sb));
+  }
   side->adopt(std::make_unique<Spacer>(ds.sp1));
   for (int i = 0; i < kNumPages; ++i) {
     auto b = std::make_unique<Button>(true, ds.sp3);
@@ -277,7 +355,7 @@ std::unique_ptr<Box> Settings::build_root() {
   content->flex = 1;
   {
     auto head = std::make_unique<Box>(true, ds.sp3);
-    auto t = std::make_unique<Label>(kPages[page_].name, ds.head, th.text);
+    auto t = std::make_unique<Label>(query_.empty() ? std::string(kPages[page_].name) : "Search: " + query_, ds.head, th.text);
     t->flex = 1;
     head->adopt(std::move(t));
     auto x = std::make_unique<Button>(true, 0);
@@ -289,9 +367,172 @@ std::unique_ptr<Box> Settings::build_root() {
     head->adopt(std::move(x));
     content->adopt(std::move(head));
   }
-  Box& P = *content;
-  auto add = [&](std::unique_ptr<Widget> w) { P.adopt(std::move(w)); };
+  Box* target = content.get();
+  auto add = [&](std::unique_ptr<Widget> w) { target->adopt(std::move(w)); };
+  const bool niri_page = !query_.empty() || (page_ >= 7 && page_ <= 10);
+  if (niri_page) {  // these pages are long: scroll inside a fixed-height area instead of growing the window
+    auto sc = std::make_unique<VScroll>(false, ds.sp2);
+    sc->stretch = true;
+    sc->cross_start = true;
+    sc->view_h = ds.launcher_h - 100;
+    target = static_cast<Box*>(content->add(std::move(sc)));
+  }
 
+
+  // ---- niri pages + search -------------------------------------------------------------------------------------------
+  const bool on_niri = std::string(sh.comp().name()) == "niri" && sh.niricfg;
+  auto niri_apply = [this, &sh](const std::string& k, const std::string& v) {
+    auto r = sh.niricfg->apply({{k, v}});
+    niri_err_ = !r.ok;
+    if (r.ok) {
+      niri_msg_ = "Applied " + k + " = " + v;
+      if (sh.niricfg->include_state() != NiriConfigStore::Include::Present) niri_msg_ += "  (niri will not load it until you enable the include on the Backups page)";
+    } else niri_msg_ = r.error;
+    sh_.loop.defer([this] { refresh(); });
+  };
+  auto niri_ctrl = [&](const NiriField& f, const std::string& cur) -> std::unique_ptr<Widget> {
+    const std::string key = f.key;
+    switch (f.kind) {
+      case NiriField::Bool:
+        return make_toggle(c, cur == "true", [niri_apply, key](bool on) { niri_apply(key, on ? "true" : "false"); });
+      case NiriField::Int:
+      case NiriField::Float: {
+        const double range = f.max - f.min;
+        const double step = f.kind == NiriField::Int ? (range > 100 ? 8 : 1) : (range < 1 ? 0.05 : range <= 2.2 ? 0.1 : 0.25);
+        const double v = std::atof(cur.c_str()), lo = f.min, hi = f.max;
+        return stepper(c, fmt_num(v), [niri_apply, key, v, step, lo] { niri_apply(key, fmt_num(std::max(lo, v - step))); },
+                       [niri_apply, key, v, step, hi] { niri_apply(key, fmt_num(std::min(hi, v + step))); });
+      }
+      case NiriField::Enum: {
+        std::vector<std::pair<std::string, std::string>> items;
+        for (auto& ch : split(f.choices, ',')) items.emplace_back(ch, ch);
+        return chip_row(c, items, cur, 3, [niri_apply, key](const std::string& v) { niri_apply(key, v); });
+      }
+      case NiriField::Color: {
+        std::vector<std::pair<std::string, std::string>> items;
+        for (auto& [hex, name] : kAccents) items.emplace_back(hex, name);
+        if (std::none_of(items.begin(), items.end(), [&](auto& p) { return lower(p.first) == lower(cur); })) items.insert(items.begin(), {cur, cur});
+        return chip_row(c, items, cur, 6, [niri_apply, key](const std::string& v) { niri_apply(key, v); });
+      }
+    }
+    return nullptr;
+  };
+  auto niri_grid = [&](const std::vector<const NiriField*>& fields, const NiriValues& vals) {
+    auto col = std::make_unique<Box>(false, ds.sp1);
+    col->stretch = true;
+    col->cross_start = true;
+    for (auto* f : fields) {
+      auto it = vals.find(f->key);
+      col->adopt(setting_row(c, f->label, f->note, niri_ctrl(*f, it == vals.end() ? f->def : it->second)));
+    }
+    return col;
+  };
+  auto niri_status = [&] {
+    if (niri_msg_.empty()) return;
+    auto l = std::make_unique<Label>(niri_msg_, ds.caption, niri_err_ ? th.danger : th.ok);
+    l->max_w = 640;
+    add(std::move(l));
+  };
+  auto unavailable = [&](const char* why) {
+    add(setting_row(c, "Not available here", why, std::make_unique<Spacer>(0)));
+  };
+
+  if (!query_.empty()) {
+    const std::string q = lower(query_);
+    auto hit = [&](const std::string& s) { return lower(s).find(q) != std::string::npos; };
+    int found = 0;
+    // app pages / modules -> jump buttons
+    for (int i = 0; i < kNumPages; ++i)
+      if (hit(kPages[i].name)) {
+        ++found;
+        auto b = std::make_unique<Button>(true, ds.sp2);
+        b->set_pad(ds.sp3, ds.sp1 + 1);
+        b->radius = ds.r_sm;
+        b->bg = th.surface_hi.with_alpha(0.8f);
+        b->add(std::make_unique<Label>("Open", ds.label, th.text));
+        b->on_click = [this, i] { query_.clear(); sh_.loop.defer([this, i] { set_page(i); }); };
+        add(setting_row(c, std::string("Page: ") + kPages[i].name, "", std::move(b)));
+      }
+    for (auto& m : kModules)
+      if (hit(m.label) || hit(m.id)) {
+        ++found;
+        auto b = std::make_unique<Button>(true, ds.sp2);
+        b->set_pad(ds.sp3, ds.sp1 + 1);
+        b->radius = ds.r_sm;
+        b->bg = th.surface_hi.with_alpha(0.8f);
+        b->add(std::make_unique<Label>("Open", ds.label, th.text));
+        b->on_click = [this] { query_.clear(); sh_.loop.defer([this] { set_page(3); }); };
+        add(setting_row(c, std::string("Module: ") + m.label, "Modules page", std::move(b)));
+      }
+    if (on_niri) {
+      auto vals = sh.niricfg->load();
+      std::vector<const NiriField*> fs;
+      for (auto& f : niri_schema())
+        if (hit(f.label) || hit(f.key) || hit(f.group)) fs.push_back(&f);
+      found += int(fs.size());
+      if (!fs.empty()) {
+        niri_status();
+        add(niri_grid(fs, vals));
+      }
+    }
+    if (!found) add(std::make_unique<Label>("Nothing matches \"" + query_ + "\".", ds.body, th.text_dim));
+  } else if (page_ >= 7 && page_ <= 9) {
+    if (!on_niri) unavailable("These options configure niri, and the running compositor is not niri.");
+    else {
+      auto vals = sh.niricfg->load();
+      niri_status();
+      for (const char* g : kNiriGroups[page_ - 7]) {
+        std::vector<const NiriField*> fs;
+        for (auto& f : niri_schema())
+          if (std::string(f.group) == g) fs.push_back(&f);
+        add(std::make_unique<Label>(lower(g), ds.caption, th.text_dim));
+        add(niri_grid(fs, vals));
+      }
+      auto note = std::make_unique<Label>("Changes go to ~/.config/niri/pokeshell.kdl after `niri validate`; niri live-reloads, and a rejected reload is rolled back.", ds.caption, th.text_dim);
+      note->max_w = 640;
+      add(std::move(note));
+    }
+  } else if (page_ == 10) {
+    if (!on_niri) unavailable("Backups cover the managed niri file, and the running compositor is not niri.");
+    else {
+      niri_status();
+      auto inc = sh.niricfg->include_state();
+      auto mkbtn = [&](const char* label, std::function<void()> fn) {
+        auto b = std::make_unique<Button>(true, ds.sp2);
+        b->set_pad(ds.sp3, ds.sp1 + 1);
+        b->radius = ds.r_sm;
+        b->bg = th.surface_hi.with_alpha(0.8f);
+        b->hover_bg = th.text.with_alpha(ds.hover_alpha * 1.5f);
+        b->add(std::make_unique<Label>(label, ds.label, th.text));
+        b->on_click = std::move(fn);
+        return b;
+      };
+      if (inc == NiriConfigStore::Include::Present)
+        add(setting_row(c, "Include line", "config.kdl loads pokeshell.kdl", std::make_unique<Label>("enabled", ds.label, th.ok)));
+      else if (inc == NiriConfigStore::Include::NoConfig)
+        add(setting_row(c, "Include line", "No config.kdl found. Create one first, PokeShell will not invent it.", std::make_unique<Label>("no config", ds.label, th.warn)));
+      else
+        add(setting_row(c, "Include line", "Adds include to config.kdl, backed up first", mkbtn("Enable", [this, &sh] {
+          std::string err;
+          niri_err_ = !sh.niricfg->enable_include(&err);
+          niri_msg_ = niri_err_ ? err : "Include line added (config.kdl backed up first)";
+          sh_.loop.defer([this] { refresh(); });
+        })));
+      auto names = sh.niricfg->backups();
+      int shown = 0;
+      for (auto& n : names) {
+        if (n.rfind("pokeshell-", 0) != 0) continue;
+        if (++shown > 8) break;
+        add(setting_row(c, n, "", mkbtn("Restore", [this, &sh, n] {
+          std::string err;
+          niri_err_ = !sh.niricfg->restore(n, &err);
+          niri_msg_ = niri_err_ ? err : "Restored " + n;
+          sh_.loop.defer([this] { refresh(); });
+        })));
+      }
+      if (!shown) add(std::make_unique<Label>("No backups yet. One is made before every change after the first.", ds.caption, th.text_dim));
+    }
+  } else
   switch (page_) {
     case 0: {  // Appearance
       std::vector<std::pair<std::string, std::string>> themes;
@@ -476,6 +717,7 @@ std::unique_ptr<Box> Settings::build_root() {
       add(setting_row(c, "Wallpaper", "Cycle through bundled and ~/Pictures/Wallpapers", std::move(nw)));
       break;
     }
+    case 7: case 8: case 9: case 10: break;
     default: {  // System
       auto act = [&](const char* label, Icon ic, std::function<void()> fn) {
         auto b = std::make_unique<Button>(true, ds.sp2);

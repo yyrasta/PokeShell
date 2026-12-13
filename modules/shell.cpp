@@ -611,6 +611,7 @@ void Shell::register_ipc() {
   ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
   ipc.on("settings.toggle", [this](const Json&) { toggle_settings(); return Json(true); });
   ipc.on("settings.open", [this](const Json& a) { open_settings(int(a["page"].as_int(-1))); return Json(true); });
+  ipc.on("settings.search", [this](const Json& a) { if (settings_) settings_->set_query(a["q"].as_str()); return Json(true); });
   ipc.on("settings.close", [this](const Json&) { if (settings_) settings_->close(); return Json(true); });
   ipc.on("theme.list", [this](const Json&) { return str_list(paths.list_names("themes", ".toml")); });
   ipc.on("theme.set", [this](const Json& a) {

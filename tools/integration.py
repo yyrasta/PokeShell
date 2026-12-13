@@ -154,6 +154,30 @@ if NIRI:
     check("rollback after niri rejects reload", "gaps 22" in open(f"{cfgd}/pokeshell.kdl").read())
     check("include added only on request, with backup", ipc("niri.include").get("data") is True and 'include "pokeshell.kdl"' in open(f"{cfgd}/config.kdl").read())
     check("config.kdl keeps user content", open(f"{cfgd}/config.kdl").read().startswith(mine))
+
+    # real clicks/typing through the settings UI
+    ipc("settings.open", page=7); settle(0.8)
+    def tree(): return ipc("test.tree", surface="settings")["data"]
+    def find_plus(label):
+        t = tree()
+        ly = next(n["y"] for n in t if n.get("text") == label)
+        for i, n in enumerate(t):
+            if n.get("button") and abs(n["y"] + n["h"] / 2 - (ly + 10)) < 24 and i + 1 < len(t) and t[i + 1].get("text") == "+":
+                return n
+        return None
+    pl = find_plus("Window gaps")
+    check("settings shows Window gaps stepper", pl is not None)
+    if pl:
+        ipc("test.click", surface="settings", x=pl["x"] + pl["w"] / 2, y=pl["y"] + pl["h"] / 2); settle(0.8)
+        check("clicking + on Window gaps writes pokeshell.kdl", "gaps 23" in open(f"{cfgd}/pokeshell.kdl").read(), open(f"{cfgd}/pokeshell.kdl").read()[:300])
+    ipc("settings.search", q="gaps"); settle(0.6)
+    texts = [n.get("text") for n in tree()]
+    check("search 'gaps' lists Window gaps", "Window gaps" in texts and "Window border" not in texts, texts)
+    ipc("settings.search", q="nonexistent-xyz"); settle(0.6)
+    check("search with no match says so", any(t and "Nothing matches" in t for t in [n.get("text") for n in tree()]))
+    ipc("settings.search", q=""); settle(0.4)
+    ipc("settings.open", page=10); settle(0.6)
+    check("backups page lists backups", any(t and t.startswith("pokeshell-") for t in [n.get("text") for n in tree()]))
 check("shell still alive", ipc("ping")["data"] == "pong")
 print(f"\n{fails} failure(s)")
 sys.exit(1 if fails else 0)

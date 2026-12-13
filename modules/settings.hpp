@@ -19,6 +19,7 @@ class Settings {
   void refresh();  // rebuild the widget tree after a theme/token change
   Surface* surface() { return surf_.get(); }
   void set_page(int p);
+  void set_query(const std::string& q) { query_ = q; refresh(); }
 
  private:
   void destroy();
@@ -26,6 +27,10 @@ class Settings {
   Shell& sh_;
   std::unique_ptr<Surface> surf_;
   int page_ = 0;
+  std::string query_;          // global search text
+  std::string niri_msg_;       // last result of a niri config change (shown at the top of the niri pages)
+  bool niri_err_ = false;
+  TextField* search_ = nullptr;
   bool closing_ = false;
 };
 

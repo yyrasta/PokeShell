@@ -38,7 +38,7 @@ const std::vector<NiriField>& niri_schema() {
       {"anim_slowdown", "Animations", "Animation slowdown", K::Float, "1.0", 0.1, 5.0, "", "1.0 = normal, 2.0 = half speed"},
       {"repeat_delay", "Keyboard", "Key repeat delay (ms)", K::Int, "600", 100, 2000, "", ""},
       {"repeat_rate", "Keyboard", "Key repeat rate (/s)", K::Int, "25", 1, 100, "", ""},
-      {"tap", "Touchpad", "Tap to click", K::Bool, "false", 0, 0, "", "can only turn ON: a flag in config.kdl cannot be negated from here"},
+      {"tap", "Touchpad", "Tap to click", K::Bool, "false", 0, 0, "", "can only turn ON, not override your config.kdl"},
       {"natural_scroll", "Touchpad", "Natural scrolling", K::Bool, "false", 0, 0, "", "same limitation as tap"},
       {"dwt", "Touchpad", "Disable while typing", K::Bool, "false", 0, 0, "", ""},
       {"touch_accel", "Touchpad", "Touchpad speed", K::Float, "0.0", -1, 1, "", ""},
