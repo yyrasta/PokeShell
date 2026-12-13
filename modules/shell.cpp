@@ -321,6 +321,32 @@ void Shell::open_launcher() { if (launcher_) launcher_->open(); }
 void Shell::close_launcher() { if (launcher_) launcher_->close(); }
 void Shell::toggle_panel() { if (panel_) panel_->toggle(); }
 void Shell::close_panel() { if (panel_) panel_->close(); }
+Shell::OverlayKind Shell::active_overlay() const {
+  if (launcher_ && launcher_->is_open()) return OverlayKind::Launcher;
+  if (panel_ && panel_->is_open()) return OverlayKind::Panel;
+  if (settings_ && settings_->is_open()) return OverlayKind::Settings;
+  return OverlayKind::None;
+}
+
+void Shell::dismiss_overlays_except(OverlayKind keep) {
+  // Deferred one loop turn: the caller is often a click handler inside the overlay being dismissed, and destroying a
+  // widget tree from its own callback is a use-after-free. The new overlay is not touched, so ordering is safe.
+  loop.defer([this, keep] {
+    if (keep != OverlayKind::Launcher && launcher_) launcher_->dismiss();
+    if (keep != OverlayKind::Panel && panel_) panel_->destroy();
+    if (keep != OverlayKind::Settings && settings_) settings_->dismiss();
+  });
+}
+
+void Shell::close_active_overlay() {
+  switch (active_overlay()) {
+    case OverlayKind::Launcher: launcher_->close(); break;
+    case OverlayKind::Panel: panel_->close(); break;
+    case OverlayKind::Settings: settings_->close(); break;
+    case OverlayKind::None: break;
+  }
+}
+
 void Shell::toggle_settings() { if (settings_) settings_->toggle(); }
 void Shell::open_settings(int page) { if (settings_) settings_->open(page); }
 
@@ -612,6 +638,14 @@ void Shell::register_ipc() {
     if (!niricfg->enable_include(&err)) throw std::runtime_error(err);
     return Json(true);
   });
+  ipc.on("overlay.status", [this](const Json&) {
+    static const char* names[] = {"none", "launcher", "panel", "settings"};
+    return Json(names[int(active_overlay())]);
+  });
+  ipc.on("overlay.close", [this](const Json&) {
+    close_active_overlay();
+    return Json(true);
+  });
   ipc.on("panel.toggle", [this](const Json&) { toggle_panel(); return Json(true); });
   ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
   ipc.on("settings.toggle", [this](const Json&) { toggle_settings(); return Json(true); });
@@ -691,6 +725,9 @@ void Shell::register_ipc() {
   };
   ipc.on("test.surfaces", [this, find](const Json&) {
     Json o;
+    // full-screen input catchers must exist only while their overlay is open (stale ones would block the desktop)
+    if (launcher_ && launcher_->has_catcher()) o.set("catcher:launcher", Json("fullscreen"));
+    if (panel_ && panel_->has_catcher()) o.set("catcher:panel", Json("fullscreen"));
     for (const char* n : {"launcher", "panel", "settings", "osd", "toast"})
       if (Surface* s = find(n)) o.set(n, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));
     if (bars_)

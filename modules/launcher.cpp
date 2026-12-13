@@ -43,7 +43,7 @@ struct ScrollBox : Box {
 void Launcher::open() {
   if (card_ && !closing_) return;
   if (card_) destroy();
-  sh_.close_panel();
+  sh_.dismiss_overlays_except(Shell::OverlayKind::Launcher);
   const Theme& th = sh_.theme;
   const Tokens& ds = sh_.ds;
   if (sh_.apps.list().empty()) {

@@ -59,7 +59,7 @@ std::string battery_state(const Battery& b) {
 void ControlCenter::open() {
   if (surf_ && !closing_) return;
   if (surf_) destroy();
-  sh_.close_launcher();
+  sh_.dismiss_overlays_except(Shell::OverlayKind::Panel);
   build();
 }
 

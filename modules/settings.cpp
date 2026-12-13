@@ -206,8 +206,7 @@ void Settings::open(int page) {
   }
   if (surf_) destroy();
   if (page >= 0) page_ = std::clamp(page, 0, kNumPages - 1);
-  sh_.close_launcher();
-  sh_.close_panel();
+  sh_.dismiss_overlays_except(Shell::OverlayKind::Settings);
   const Tokens& ds = sh_.ds;
   surf_ = std::make_unique<Surface>(sh_.dpy, &sh_.theme);
   search_ = nullptr;

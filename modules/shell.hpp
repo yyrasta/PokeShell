@@ -90,6 +90,12 @@ class Shell {
   void close_launcher();
   void toggle_panel();
   void close_panel();
+  // ---- overlay manager: ONE primary overlay at a time ----
+  enum class OverlayKind { None, Launcher, Panel, Settings };
+  OverlayKind active_overlay() const;
+  // Called by an overlay at the start of open(): every OTHER overlay is removed immediately (no fade overlap).
+  void dismiss_overlays_except(OverlayKind keep);
+  void close_active_overlay();  // animated, for Escape-like requests from outside
   void toggle_settings();
   void open_settings(int page = -1);
   bool set_theme(const std::string& name);

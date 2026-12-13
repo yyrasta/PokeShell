@@ -209,6 +209,28 @@ if NIRI:
     check("auto revert sent the old mode back", len(reqs) >= n0 + 2 and reqs[-1].get("Specific", {}).get("width") == 1280, reqs[-3:])
     check("reverted change was NOT persisted", 'mode "1366x768' not in open(f"{cfgd}/pokeshell.kdl").read())
     ipc("settings.close")
+
+# ---- overlay manager: every transition, repeated, no stale surfaces ----
+def overlay(): return ipc("overlay.status")["data"]
+def surfs(): return set(k for k in ipc("test.surfaces")["data"] if not k.startswith("bar:") and not k.startswith("catcher:"))
+def catchers(): return set(k for k in ipc("test.surfaces")["data"] if k.startswith("catcher:"))
+for a_cmd, a_name, b_cmd, b_name in (("launcher.open", "launcher", "panel.toggle", "panel"), ("panel.toggle", "panel", "settings.open", "settings"),
+                                      ("settings.open", "settings", "launcher.open", "launcher"), ("launcher.open", "launcher", "settings.open", "settings"),
+                                      ("panel.toggle", "panel", "launcher.open", "launcher"), ("settings.open", "settings", "panel.toggle", "panel")):
+    ipc("overlay.close"); settle(0.5)
+    ipc(a_cmd); settle(0.5)
+    check(f"{a_name} opens", overlay() == a_name, overlay())
+    ipc(b_cmd); settle(0.6)
+    check(f"{a_name} -> {b_name}: previous overlay is gone", overlay() == b_name and surfs() == {b_name} and catchers() <= {"catcher:" + b_name}, (overlay(), surfs(), catchers()))
+ipc("overlay.close"); settle(0.6)
+check("closing leaves no overlay surface or input catcher", overlay() == "none" and surfs() == set() and catchers() == set(), (overlay(), surfs(), catchers()))
+for i in range(12):
+    ipc(["launcher.toggle", "panel.toggle", "settings.toggle"][i % 3]); settle(0.12)
+settle(0.8)
+ipc("overlay.close"); settle(0.8)
+check("12 rapid toggles: no stale surfaces or catchers", overlay() == "none" and surfs() == set() and catchers() == set(), (overlay(), surfs(), catchers()))
+ipc("launcher.toggle"); settle(0.4); ipc("launcher.toggle"); settle(0.6)
+check("same overlay twice toggles closed", overlay() == "none")
 check("shell still alive", ipc("ping")["data"] == "pong")
 print(f"\n{fails} failure(s)")
 sys.exit(1 if fails else 0)

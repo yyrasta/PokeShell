@@ -16,7 +16,9 @@ class Launcher {
   ~Launcher() { destroy(); }
   void open();
   void close();  // animated
+  void dismiss() { if (card_) destroy(); }  // immediate, used by the overlay manager
   bool is_open() const { return card_ != nullptr && !closing_; }
+  bool has_catcher() const { return catcher_ != nullptr; }
   void toggle() { is_open() ? close() : open(); }
   void set_query(const std::string& q);  // IPC / tests
   Surface* card_surface() { return card_.get(); }

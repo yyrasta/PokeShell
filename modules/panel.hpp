@@ -22,6 +22,7 @@ class ControlCenter {
   void destroy();  // immediate
   void toggle() { is_open() ? close() : open(); }
   bool is_open() const { return surf_ != nullptr && !closing_; }
+  bool has_catcher() const { return catcher_ != nullptr; }
   Surface* surface() { return surf_.get(); }
 
  private:

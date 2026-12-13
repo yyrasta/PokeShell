@@ -14,6 +14,7 @@ class Settings {
   ~Settings() { destroy(); }
   void open(int page = -1);
   void close();  // animated
+  void dismiss() { if (surf_) destroy(); }  // immediate, used by the overlay manager
   void toggle() { is_open() ? close() : open(); }
   bool is_open() const { return surf_ != nullptr && !closing_; }
   void refresh();  // rebuild the widget tree after a theme/token change
