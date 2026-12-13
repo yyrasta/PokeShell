@@ -32,6 +32,7 @@ class ControlCenter {
   Shell& sh_;
   std::unique_ptr<Surface> surf_, catcher_;
   Conns conns_;
+  bool mpris_held_ = false;
   bool closing_ = false;
 };
 

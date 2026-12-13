@@ -66,6 +66,7 @@ void ControlCenter::open() {
 void ControlCenter::destroy() {
   if (surf_) sh_.unfade(surf_.get());
   conns_.clear();
+  if (mpris_held_) sh_.mpris.need(false), mpris_held_ = false;
   surf_.reset();
   catcher_.reset();
   closing_ = false;
@@ -227,6 +228,33 @@ std::unique_ptr<Box> ControlCenter::build_root() {
     R.adopt(std::move(row));
   }
 
+  // ---- now playing (only while an MPRIS player exists) --------------------------------------------------------------
+  if (sh.mpris.active()) {
+    Box* c = card(R, sh, true, ds.sp3);
+    c->stretch = false;
+    auto col = std::make_unique<Box>(false, 1);
+    col->cross_start = true;
+    col->flex = 1;
+    col->add(std::make_unique<Label>("NOW PLAYING", ds.caption, th.text_dim));
+    col->add(std::make_unique<Label>(sh.mpris.title().empty() ? sh.mpris.player_name() : sh.mpris.title(), ds.body_b, th.text))->max_w = ds.panel_w - 190;
+    col->add(std::make_unique<Label>(sh.mpris.artist(), ds.caption, th.text_dim))->max_w = ds.panel_w - 190;
+    c->adopt(std::move(col));
+    auto btn = [&](Icon ic, void (Mpris::*fn)(), bool accent) {
+      auto b = std::make_unique<Button>(true, 0);
+      b->set_pad(7, 7);
+      b->radius = 100;
+      b->hover_bg = th.text.with_alpha(0.12f);
+      if (accent) b->bg = th.accent;
+      b->add(std::make_unique<IconW>(ic, ds.ic_md, accent ? th.accent_fg : th.text));
+      b->on_click = [&sh, fn] { (sh.mpris.*fn)(); };
+      c->adopt(std::move(b));
+    };
+    btn(Icon::Prev, &Mpris::previous, false);
+    btn(sh.mpris.playing() ? Icon::Pause : Icon::Play, &Mpris::play_pause, true);
+    btn(Icon::Next, &Mpris::next, false);
+    conns_.add(sh.mpris.changed, [this] { sh_.loop.defer([this] { rebuild(); }); });
+  }
+
   // ---- sliders ---------------------------------------------------------------------------------------------------
   {
     Box* c = card(R, sh, false, ds.sp3);
@@ -371,6 +399,7 @@ std::unique_ptr<Box> ControlCenter::build_root() {
 
 void ControlCenter::build() {
   Shell& sh = sh_;
+  if (!mpris_held_) sh.mpris.need(true), mpris_held_ = true;
   const Tokens& ds = sh.ds;
   Output* out = sh.dpy.outputs.empty() ? nullptr : sh.dpy.outputs.front().get();
   catcher_ = std::make_unique<Surface>(sh.dpy, &sh.theme);
