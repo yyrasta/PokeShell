@@ -1,0 +1,23 @@
+name = "sakura-night"
+dark = true
+[colors]
+bg         = "#15121fd9"
+surface    = "#201c30"
+surface_hi = "#2d2742"
+border     = "#d8cdf71f"
+text       = "#e6e0f8"
+text_dim   = "#a79fc4"
+accent     = "#b9a2f5"
+accent_fg  = "#17131f"
+ok         = "#a6e3c1"
+warn       = "#f3d9a4"
+danger     = "#f38ba8"
+[metrics]
+radius = 18
+radius_small = 11
+[fonts]
+ui = "Inter"
+size = 13
+[assets]
+wallpaper = "assets/wallpapers/midnight-lake.png"
+sprite_pack = "sprigs"

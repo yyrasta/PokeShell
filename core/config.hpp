@@ -52,8 +52,8 @@ struct Layout {
 };
 
 struct Config {
-  std::string theme = "catppuccin-mocha";
-  std::string layout = "capsule";
+  std::string theme = "sakura-night";
+  std::string layout = "sakura";
   std::string wallpaper;            // empty => theme default
   bool wallpaper_enabled = true;
   bool blur = true;
@@ -62,7 +62,7 @@ struct Config {
   int toast_timeout_ms = 6000;
   int osd_timeout_ms = 1400;
   std::string time_format = "%H:%M";
-  std::string date_format = "%a %d %b";
+  std::string date_format = "%a, %b %d";
   std::vector<std::string> dock_pinned;   // desktop ids ("firefox", "foot")
   std::string terminal = "foot";
   std::string compositor = "auto";  // auto | niri | hyprland
@@ -73,7 +73,7 @@ struct Config {
   std::string accent;                      // "#rrggbb" or "" = use the theme's accent
   float radius = -1;                       // corner radius in px, <0 = theme default
   float opacity = -1;                      // bar/panel background opacity 0.3..1, <0 = theme default
-  std::string ws_style = "roman";          // roman | pills (arabic) | pixel
+  std::string ws_style = "pills";          // roman | pills (arabic) | pixel
   std::string icon_theme;                  // "" = follow the GTK icon theme
   std::vector<std::string> hidden_modules; // module names removed from every bar
   float font_scale = 1;                    // global text scale 0.8..1.4

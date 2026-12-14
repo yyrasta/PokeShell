@@ -1,0 +1,32 @@
+id = "sakura"
+title = "Sakura Night"
+# reference look: logo + numbered workspaces left, "date · time" pill centre, rings and tray icons right
+[[bar]]
+id = "sk-left"
+edge = "top"
+thickness = 40
+margin = [8, 0, 0, 10]
+length = "auto"
+align = "start"
+style = "pill"
+start = ["launcher_btn", "workspaces"]
+[[bar]]
+id = "sk-center"
+edge = "top"
+thickness = 40
+margin = [8, 0, 0, 0]
+length = "auto"
+align = "center"
+style = "pill"
+exclusive = false
+center = ["datetime"]
+[[bar]]
+id = "sk-right"
+edge = "top"
+thickness = 40
+margin = [8, 10, 0, 0]
+length = "auto"
+align = "end"
+style = "pill"
+exclusive = false
+end = ["ring_cpu", "ring_ram", "network", "bluetooth", "volume", "battery", "notif_bell", "cc_btn"]

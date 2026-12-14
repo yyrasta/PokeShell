@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "modules/panel.hpp"
+#include "modules/usage_ring.hpp"
 
 #include <xkbcommon/xkbcommon-keysyms.h>
 
@@ -207,6 +208,20 @@ std::unique_ptr<Box> ControlCenter::build_root() {
     R.adopt(std::move(h));
   }
 
+  // ---- CPU / RAM gauges (real /proc data, 2 s sampling only while this panel is open) -----------------------------
+  {
+    auto row = std::make_unique<Box>(true, ds.sp2);
+    row->stretch = true;
+    for (bool cpu : {true, false}) {
+      auto cell = std::make_unique<Box>(false, 0);
+      cell->flex = 1;
+      cell->center_main = true;
+      cell->add(make_usage_ring(sh, cpu, std::min(76.f, (ds.panel_w - 90.f) / 2 - 20.f), true));
+      row->adopt(std::move(cell));
+    }
+    R.adopt(std::move(row));
+  }
+
   // ---- connectivity cards: Wi-Fi + Bluetooth -----------------------------------------------------------------------
   {
     auto row = std::make_unique<Box>(true, ds.sp2);
@@ -394,12 +409,7 @@ std::unique_ptr<Box> ControlCenter::build_root() {
       bs->set_value(sh.sys.brightness());
       bl->set_text(std::to_string(int(sh.sys.brightness() * 100 + 0.5f)) + "%");
     });
-    auto row = std::make_unique<Box>(true, ds.sp2);
-    row->stretch = true;
-    const bool na = sh.night_available();
-    tile(*row, Icon::Moon, "Night light", na ? (sh.night_on() ? "on" : "off") : "install wlsunset", sh.night_on(), na, [&sh] { sh.set_night(!sh.night_on()); });
     conns_.add(sh.night_changed, [this] { queue_rebuild(); });
-    c->adopt(std::move(row));
   }
 
   // ---- POWER ----------------------------------------------------------------------------------------------------------
@@ -450,17 +460,18 @@ std::unique_ptr<Box> ControlCenter::build_root() {
   {
     auto row = std::make_unique<Box>(true, ds.sp2);
     row->stretch = true;
+    const bool na = sh.night_available();
+    tile(*row, Icon::Moon, "Night light", na ? (sh.night_on() ? "on" : "off") : "install wlsunset", sh.night_on(), na, [&sh] { sh.set_night(!sh.night_on()); });
     tile(*row, sh.dnd ? Icon::BellOff : Icon::Bell, "Do not disturb", sh.dnd ? "on" : "off", sh.dnd, true, [&sh, this] {
       sh.set_dnd(!sh.dnd);
       sh.loop.defer([this] { rebuild(); });
     });
-    tile(*row, Icon::Bell, "Notifications", sh.notifd.unread() ? std::to_string(sh.notifd.unread()) + " new" : "open", false, true, [&sh, this] {
-      sh.loop.defer([this, &sh] { sh.toggle_notifications(); });
-    });
     R.adopt(std::move(row));
     row = std::make_unique<Box>(true, ds.sp2);
     row->stretch = true;
-    tile(*row, Icon::Image, "Wallpaper", "next", false, true, [&sh] { sh.next_wallpaper(); });
+    tile(*row, Icon::Bell, "Notifications", sh.notifd.unread() ? std::to_string(sh.notifd.unread()) + " new" : "open", false, true, [&sh, this] {
+      sh.loop.defer([this, &sh] { sh.toggle_notifications(); });
+    });
     tile(*row, Icon::Sliders, "Settings", "open", false, true, [this, &sh] {
       sh.loop.defer([this, &sh] {
         close();

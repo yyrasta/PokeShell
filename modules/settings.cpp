@@ -32,7 +32,7 @@ struct Mod {
   const char* label;
 };
 const Mod kModules[] = {{"workspaces", "Workspaces"}, {"window_title", "Window title"}, {"clock", "Clock"},       {"battery", "Battery"},
-                        {"volume", "Volume"},         {"network", "Network"},           {"notif_bell", "Bell"}, {"ring_cpu", "CPU ring"}, {"ring_ram", "RAM ring"},   {"sprite", "Mascot"},
+                        {"volume", "Volume"},         {"network", "Network"},           {"notif_bell", "Bell"}, {"datetime", "Date · time"}, {"ring_cpu", "CPU ring"}, {"ring_ram", "RAM ring"},   {"sprite", "Mascot"},
                         {"dock", "Dock"},             {"cc_btn", "Control button"},     {"launcher_btn", "Launcher button"}, {"power_btn", "Power button"}};
 
 // Catppuccin Mocha accents (also fine on every other dark theme).
