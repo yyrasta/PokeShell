@@ -306,6 +306,18 @@ pokeshell ctl status                      # memory, wakeups, timers, outputs
 pokeshell ctl commands                    # everything else
 ```
 
+## 🔧 UI repair notes (overlays, backdrop, selectors)
+
+- **One overlay at a time.** Launcher, Control Center, Notification Center and Settings go through one manager: opening one closes the others, the same trigger toggles, Esc / click outside closes. `pokeshell ctl overlay.status` / `overlay.close`.
+- **Backdrop.** Behind any open overlay you get the current wallpaper, blurred and dimmed (Settings → Appearance: blur / dim / tint, 0-100). The processed image is cached at 1/4 resolution and only rebuilt when the wallpaper, theme or those settings change; the surface exists only while an overlay is open.
+- **Scale controls** are 0-100 % with 50 % = default (never zero size; panels are clamped to the smallest output). `pokeshell ctl ui.scale key=bar_scale pct=0..100`.
+- **Wi-Fi / Bluetooth** tiles open real selectors (NetworkManager and BlueZ over D-Bus, BlueZ pairing agent included). The D-Bus connection exists only while a selector is open. Enterprise (802.1X) Wi-Fi needs a profile created elsewhere.
+- **Notification Center** is its own overlay (bell icon): grouped by app, dismiss, Clear all.
+- **Rings:** modules `ring_cpu` and `ring_ram` (capsule and sidebar layouts use them; add them to any layout's module lists).
+- **Night light** runs `wlsunset` (or `gammastep`) as a child process if installed.
+
+Tests: `ctest --test-dir build`, plus `tools/integration.py` against `tools/dev-session.sh` (set `FAKE=niri`). For the selectors, run `tools/fake_nmbluez.py` on a private bus (`pip install dbus-next`) and point `DBUS_SYSTEM_BUS_ADDRESS` at it before starting the session.
+
 ## 🩺 Troubleshooting
 
 Click a problem to see the fix.
