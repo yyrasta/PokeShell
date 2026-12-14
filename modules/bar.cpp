@@ -354,7 +354,7 @@ std::unique_ptr<Widget> mod_bell(ModuleCtx& c) {
     }
   };
   upd();
-  b->on_click = [&sh] { sh.toggle_panel(); };
+  b->on_click = [&sh] { sh.toggle_notifications(); };
   b->on_right = [&sh] { sh.set_dnd(!sh.dnd); };
   c.conns.add(sh.notifd.added, upd);
   c.conns.add(sh.dnd_changed, upd);

@@ -59,13 +59,68 @@ std::string battery_state(const Battery& b) {
 void ControlCenter::open() {
   if (surf_ && !closing_) return;
   if (surf_) destroy();
-  sh_.dismiss_overlays_except(Shell::OverlayKind::Panel);
+  page_ = Page::Main;
+  sh_.dismiss_overlays_except(kind_ == Kind::Control ? Shell::OverlayKind::Panel : Shell::OverlayKind::Notifications);
   build();
+}
+
+void ControlCenter::open_page(Page p) {
+  if (kind_ != Kind::Control) return;
+  if (!surf_ || closing_) {
+    if (surf_) destroy();
+    sh_.dismiss_overlays_except(Shell::OverlayKind::Panel);
+    page_ = p;
+    pw_ssid_.clear();
+    pw_text_.clear();
+    build();
+  } else {
+    page_ = p;
+    pw_ssid_.clear();
+    pw_text_.clear();
+    rebuild();
+  }
+}
+
+// Esc backs out of the innermost state first: password prompt -> selector page -> (then the overlay itself closes).
+bool ControlCenter::escape() {
+  if (!pw_ssid_.empty()) {
+    pw_ssid_.clear();
+    pw_text_.clear();
+    sh_.loop.defer([this] { rebuild(); });
+    return true;
+  }
+  if (page_ != Page::Main) {
+    page_ = Page::Main;
+    sh_.loop.defer([this] { rebuild(); });
+    return true;
+  }
+  return false;
+}
+
+// Wi-Fi / Bluetooth backend (D-Bus connection, scans, pairing agent) exists only while a selector page is on screen.
+void ControlCenter::hold_net(bool on) {
+  if (on == net_held_) return;
+  net_held_ = on;
+  if (on) sh_.netbt.acquire();
+  else sh_.netbt.release();
+}
+
+void ControlCenter::queue_rebuild() {
+  if (rebuild_queued_) return;
+  rebuild_queued_ = true;
+  sh_.loop.defer([this] {
+    rebuild_queued_ = false;
+    rebuild();
+  });
 }
 
 void ControlCenter::destroy() {
   if (surf_) sh_.unfade(surf_.get());
   conns_.clear();
+  hold_net(false);
+  page_ = Page::Main;
+  pw_ssid_.clear();
+  pw_text_.clear();
   if (mpris_held_) sh_.mpris.need(false), mpris_held_ = false;
   surf_.reset();
   catcher_.reset();
@@ -100,6 +155,20 @@ std::unique_ptr<Box> ControlCenter::build_root() {
   root->stretch = true;
   root->min_w = ds.panel_w;
   Box& R = *root;
+
+  if (kind_ == Kind::Notifications) {
+    build_notif_page(R);
+    outer->adopt(std::move(root));
+    return outer;
+  }
+  if (page_ != Page::Main) {
+    hold_net(true);
+    if (page_ == Page::Wifi) build_wifi_page(R);
+    else build_bt_page(R);
+    outer->adopt(std::move(root));
+    return outer;
+  }
+  hold_net(false);
 
   // ---- header ----------------------------------------------------------------------------------------------------
   {
@@ -181,15 +250,13 @@ std::unique_ptr<Box> ControlCenter::build_root() {
     bool wifi_on = sh.sys.wifi_enabled();
     conn_card(sh.sys.net_kind() == NetKind::Wired ? Icon::Ethernet : wifi_on ? Icon::WifiOn : Icon::WifiOff, "Wi-Fi", wsub, wifi_on,
               sh.sys.has_network_manager(), [&sh, this] {
-                sh.sys.set_wifi_enabled(!sh.sys.wifi_enabled());
-                sh.loop.defer([this] { rebuild(); });
+                sh.loop.defer([this] { open_page(Page::Wifi); });
               });
     std::string bsub = !sh.sys.has_bluetooth() ? "unavailable" : !sh.sys.bluetooth_enabled() ? "off"
                        : sh.sys.bluetooth_connected() > 0 ? sh.sys.bluetooth_device() : "on";
     conn_card(sh.sys.bluetooth_enabled() ? Icon::Bluetooth : Icon::BluetoothOff, "Bluetooth", bsub, sh.sys.bluetooth_enabled(), sh.sys.has_bluetooth(),
               [&sh, this] {
-                sh.sys.set_bluetooth_enabled(!sh.sys.bluetooth_enabled());
-                sh.loop.defer([this] { rebuild(); });
+                sh.loop.defer([this] { open_page(Page::Bluetooth); });
               });
     R.adopt(std::move(row));
   }
@@ -401,12 +468,12 @@ std::unique_ptr<Box> ControlCenter::build_root() {
 
 void ControlCenter::build() {
   Shell& sh = sh_;
-  if (!mpris_held_) sh.mpris.need(true), mpris_held_ = true;
+  if (kind_ == Kind::Control && !mpris_held_) sh.mpris.need(true), mpris_held_ = true;
   const Tokens& ds = sh.ds;
   Output* out = sh.dpy.outputs.empty() ? nullptr : sh.dpy.outputs.front().get();
   catcher_ = std::make_unique<Surface>(sh.dpy, &sh.theme);
   SurfaceSpec cs;
-  cs.ns = "pokeshell-panel-catcher";
+  cs.ns = kind_ == Kind::Control ? "pokeshell-panel-catcher" : "pokeshell-notif-catcher";
   cs.layer = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
   cs.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
               ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
@@ -422,7 +489,7 @@ void ControlCenter::build() {
   surf_->set_root(build_root());
   PopupPlacement pp = popup_placement(sh.layout);
   SurfaceSpec s;
-  s.ns = "pokeshell-panel";
+  s.ns = kind_ == Kind::Control ? "pokeshell-panel" : "pokeshell-notifcenter";
   s.layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
   s.anchor = pp.anchor;
   const int pad = int(ds.shadow_pad);
@@ -433,7 +500,7 @@ void ControlCenter::build() {
   s.output = out;
   surf_->on_key = [this](const KeyEvent& e) {
     if (e.sym == XKB_KEY_Escape) {
-      sh_.loop.defer([this] { close(); });
+      if (!escape()) sh_.loop.defer([this] { close(); });
       return true;
     }
     return false;

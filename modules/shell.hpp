@@ -19,6 +19,7 @@
 #include "services/battery.hpp"
 #include "services/compositor.hpp"
 #include "services/notifd.hpp"
+#include "services/netbt.hpp"
 #include "services/sysinfo.hpp"
 #include "ui/display.hpp"
 #include "ui/sprites.hpp"
@@ -73,6 +74,7 @@ class Shell {
   Audio audio;
   NotifD notifd;
   SysInfo sys;
+  NetBt netbt;  // Wi-Fi / Bluetooth selectors; idle (no bus) unless a selector page holds it
   Mpris mpris{loop};
   std::unique_ptr<NiriConfigStore> niricfg;  // only meaningful on niri; created in init()
   Apps apps;
@@ -92,7 +94,7 @@ class Shell {
   void toggle_panel();
   void close_panel();
   // ---- overlay manager: ONE primary overlay at a time ----
-  enum class OverlayKind { None, Launcher, Panel, Settings };
+  enum class OverlayKind { None, Launcher, Panel, Settings, Notifications };
   OverlayKind active_overlay() const;
   // Called by an overlay at the start of open(): every OTHER overlay is removed immediately (no fade overlap).
   void dismiss_overlays_except(OverlayKind keep);
@@ -123,6 +125,9 @@ class Shell {
   BarManager* bars() { return bars_.get(); }
   Launcher* launcher() { return launcher_.get(); }
   ControlCenter* panel() { return panel_.get(); }
+  ControlCenter* notif_center() { return notifs_.get(); }
+  void toggle_notifications();
+  void open_panel_page(int page);  // 1 = Wi-Fi, 2 = Bluetooth
   Osd* osd() { return osd_.get(); }
   Toasts* toasts() { return toasts_.get(); }
   Settings* settings() { return settings_.get(); }
@@ -134,7 +139,7 @@ class Shell {
   void setup_outputs();
   std::unique_ptr<BarManager> bars_;
   std::unique_ptr<Launcher> launcher_;
-  std::unique_ptr<ControlCenter> panel_;
+  std::unique_ptr<ControlCenter> panel_, notifs_;
   std::unique_ptr<Osd> osd_;
   std::unique_ptr<Toasts> toasts_;
   std::unique_ptr<Settings> settings_;

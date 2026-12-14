@@ -85,7 +85,7 @@ Toasts::~Toasts() {
 void Toasts::on_added() {
   const Notification& n = sh_.notifd.last_added();
   if (sh_.dnd && n.urgency < 2) return;
-  if (sh_.panel() && sh_.panel()->is_open()) return;  // the history list is on screen already
+  if ((sh_.panel() && sh_.panel()->is_open()) || (sh_.notif_center() && sh_.notif_center()->is_open())) return;  // the history list is on screen already
   auto it = std::find_if(items_.begin(), items_.end(), [&](auto& i) { return i.id == n.id; });
   if (it != items_.end()) {
     if (it->timer) sh_.loop.cancel_timer(it->timer);

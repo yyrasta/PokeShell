@@ -141,11 +141,12 @@ void AppIconW::draw_self(Painter& p) {
 
 // ---- shell --------------------------------------------------------------------------------------------------------
 Shell::Shell(EventLoop& l, Display& d, Paths p)
-    : loop(l), dpy(d), paths(std::move(p)), battery(l), audio(l), notifd(l), sys(l), ipc(l) {}
+    : loop(l), dpy(d), paths(std::move(p)), battery(l), audio(l), notifd(l), sys(l), netbt(l), ipc(l) {}
 Shell::~Shell() {
   bars_.reset();
   launcher_.reset();
   panel_.reset();
+  notifs_.reset();
   osd_.reset();
   toasts_.reset();
   wallpaper_.reset();
@@ -251,6 +252,7 @@ void Shell::rebuild_ui() {
   wallpaper_.reset();
   launcher_ = std::make_unique<Launcher>(*this);
   panel_ = std::make_unique<ControlCenter>(*this);
+  notifs_ = std::make_unique<ControlCenter>(*this, ControlCenter::Kind::Notifications);
   osd_ = std::make_unique<Osd>(*this);
   wallpaper_ = std::make_unique<WallpaperManager>(*this);
   wallpaper_->build();
@@ -339,11 +341,14 @@ void Shell::toggle_launcher() { launcher_ ? launcher_->toggle() : void(); }
 void Shell::open_launcher() { if (launcher_) launcher_->open(); }
 void Shell::close_launcher() { if (launcher_) launcher_->close(); }
 void Shell::toggle_panel() { if (panel_) panel_->toggle(); }
+void Shell::toggle_notifications() { if (notifs_) notifs_->toggle(); }
+void Shell::open_panel_page(int page) { if (panel_) panel_->open_page(page == 2 ? ControlCenter::Page::Bluetooth : ControlCenter::Page::Wifi); }
 void Shell::close_panel() { if (panel_) panel_->close(); }
 Shell::OverlayKind Shell::active_overlay() const {
   if (launcher_ && launcher_->is_open()) return OverlayKind::Launcher;
   if (panel_ && panel_->is_open()) return OverlayKind::Panel;
   if (settings_ && settings_->is_open()) return OverlayKind::Settings;
+  if (notifs_ && notifs_->is_open()) return OverlayKind::Notifications;
   return OverlayKind::None;
 }
 
@@ -367,6 +372,7 @@ void Shell::dismiss_overlays_except(OverlayKind keep) {
     if (keep != OverlayKind::Launcher && launcher_) launcher_->dismiss();
     if (keep != OverlayKind::Panel && panel_) panel_->destroy();
     if (keep != OverlayKind::Settings && settings_) settings_->dismiss();
+    if (keep != OverlayKind::Notifications && notifs_) notifs_->destroy();
   });
 }
 
@@ -375,6 +381,7 @@ void Shell::close_active_overlay() {
     case OverlayKind::Launcher: launcher_->close(); break;
     case OverlayKind::Panel: panel_->close(); break;
     case OverlayKind::Settings: settings_->close(); break;
+    case OverlayKind::Notifications: notifs_->close(); break;
     case OverlayKind::None: break;
   }
 }
@@ -683,6 +690,66 @@ void Shell::register_ipc() {
     settings_changed(k == "bar_scale" ? "bar_scale" : k == "panel_scale" ? "panel_scale" : "font_scale");
     return Json(true);
   });
+  // ---- selectors' backend, scriptable for tests (`net.acquire` / `net.release` mirror opening / closing a selector page)
+  ipc.on("net.acquire", [this](const Json&) { netbt.acquire(); return Json(true); });
+  ipc.on("net.release", [this](const Json&) { netbt.release(); return Json(true); });
+  ipc.on("net.state", [this](const Json&) {
+    Json o;
+    o.set("wifi_available", Json(netbt.wifi_available()));
+    o.set("wifi_enabled", Json(netbt.wifi_enabled()));
+    o.set("wifi_status", Json(netbt.wifi_status()));
+    Json aps; aps.arr_mut();
+    for (auto& a : netbt.aps()) {
+      Json j;
+      j.set("ssid", Json(a.ssid));
+      j.set("strength", Json(a.strength));
+      j.set("security", Json(a.security));
+      j.set("active", Json(a.active));
+      j.set("known", Json(a.known));
+      aps.push(j);
+    }
+    o.set("aps", aps);
+    o.set("bt_available", Json(netbt.bt_available()));
+    o.set("bt_enabled", Json(netbt.bt_enabled()));
+    o.set("bt_scanning", Json(netbt.bt_scanning()));
+    o.set("bt_status", Json(netbt.bt_status()));
+    Json ds; ds.arr_mut();
+    for (auto& d : netbt.bt_devices()) {
+      Json j;
+      j.set("path", Json(d.path));
+      j.set("name", Json(d.name));
+      j.set("kind", Json(d.kind));
+      j.set("paired", Json(d.paired));
+      j.set("connected", Json(d.connected));
+      j.set("battery", Json(d.battery));
+      ds.push(j);
+    }
+    o.set("bt_devices", ds);
+    return o;
+  });
+  ipc.on("net.wifi", [this](const Json& a) {
+    const std::string op = a["op"].as_str();
+    if (op == "refresh") netbt.wifi_refresh();
+    else if (op == "scan") netbt.wifi_scan();
+    else if (op == "connect") netbt.wifi_connect(a["ssid"].as_str(), a["password"].as_str());
+    else if (op == "disconnect") netbt.wifi_disconnect();
+    else if (op == "forget") netbt.wifi_forget(a["ssid"].as_str());
+    else if (op == "on" || op == "off") netbt.wifi_set_enabled(op == "on");
+    else throw std::runtime_error("op: refresh|scan|connect|disconnect|forget|on|off");
+    return Json(true);
+  });
+  ipc.on("net.bt", [this](const Json& a) {
+    const std::string op = a["op"].as_str(), p = a["path"].as_str();
+    if (op == "refresh") netbt.bt_refresh();
+    else if (op == "scan") netbt.bt_scan(true);
+    else if (op == "pair") netbt.bt_pair(p);
+    else if (op == "connect") netbt.bt_connect(p);
+    else if (op == "disconnect") netbt.bt_disconnect(p);
+    else if (op == "remove") netbt.bt_remove(p);
+    else if (op == "on" || op == "off") netbt.bt_set_enabled(op == "on");
+    else throw std::runtime_error("op: refresh|scan|pair|connect|disconnect|remove|on|off");
+    return Json(true);
+  });
   // `pokeshell ctl ui.backdrop blur=0..100 dim=0..100 tint=0..100` (any subset)
   ipc.on("ui.backdrop", [this](const Json& a) {
     if (a["blur"].is_num()) cfg.backdrop_blur = std::clamp(int(a["blur"].as_num()), 0, 100), cfg.gui_keys.insert("backdrop_blur");
@@ -692,13 +759,15 @@ void Shell::register_ipc() {
     return Json(true);
   });
   ipc.on("overlay.status", [this](const Json&) {
-    static const char* names[] = {"none", "launcher", "panel", "settings"};
+    static const char* names[] = {"none", "launcher", "panel", "settings", "notifications"};
     return Json(names[int(active_overlay())]);
   });
   ipc.on("overlay.close", [this](const Json&) {
     close_active_overlay();
     return Json(true);
   });
+  ipc.on("notifications.toggle", [this](const Json&) { toggle_notifications(); return Json(true); });
+  ipc.on("panel.page", [this](const Json& a) { open_panel_page(a["page"].as_str() == "bluetooth" ? 2 : 1); return Json(true); });
   ipc.on("panel.toggle", [this](const Json&) { toggle_panel(); return Json(true); });
   ipc.on("panel.close", [this](const Json&) { close_panel(); return Json(true); });
   ipc.on("settings.toggle", [this](const Json&) { toggle_settings(); return Json(true); });
@@ -770,6 +839,7 @@ void Shell::register_ipc() {
   auto find = [this](const std::string& name) -> Surface* {
     if (name == "launcher") return launcher_ ? launcher_->card_surface() : nullptr;
     if (name == "panel") return panel_ ? panel_->surface() : nullptr;
+    if (name == "notifications") return notifs_ ? notifs_->surface() : nullptr;
     if (name == "settings") return settings_ ? settings_->surface() : nullptr;
     if (name == "osd") return osd_ ? osd_->surface() : nullptr;
     if (name == "toast") return toasts_ ? toasts_->surface() : nullptr;
@@ -781,8 +851,9 @@ void Shell::register_ipc() {
     // full-screen input catchers must exist only while their overlay is open (stale ones would block the desktop)
     if (launcher_ && launcher_->has_catcher()) o.set("catcher:launcher", Json("fullscreen"));
     if (panel_ && panel_->has_catcher()) o.set("catcher:panel", Json("fullscreen"));
+    if (notifs_ && notifs_->has_catcher()) o.set("catcher:notifications", Json("fullscreen"));
     if (backdrop_ && backdrop_->has_surface()) o.set("backdrop", Json(backdrop_->visible() ? "visible" : "fading"));
-    for (const char* n : {"launcher", "panel", "settings", "osd", "toast"})
+    for (const char* n : {"launcher", "panel", "settings", "notifications", "osd", "toast"})
       if (Surface* s = find(n)) o.set(n, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));
     if (bars_)
       for (Surface* s : bars_->surfaces()) o.set("bar:" + s->spec().ns, Json(std::to_string(s->lw()) + "x" + std::to_string(s->lh())));

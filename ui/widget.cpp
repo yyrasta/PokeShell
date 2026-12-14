@@ -237,6 +237,13 @@ bool TextField::key(const KeyEvent& e) {
   return true;
 }
 void TextField::draw_self(Painter& p) {
+  const std::string shown_pw = password ? [&] {
+    std::string o;
+    for (unsigned char ch : text_)
+      if ((ch & 0xC0) != 0x80) o += "\xE2\x80\xA2";  // one bullet per code point
+    return o;
+  }() : std::string();
+  const std::string& text_ = password ? shown_pw : this->text_;
   float cy = rect.y + rect.h / 2;
   Size m = measure_text(text_.empty() ? placeholder : text_, style);
   float ty = cy - m.h / 2;

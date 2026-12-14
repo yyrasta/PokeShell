@@ -32,6 +32,8 @@ class NotifD {
   void close(uint32_t id, uint32_t reason = 2);
   void invoke(uint32_t id, const std::string& key);
   void clear_history();
+  void remove_history(uint32_t id);
+  void remove_app_history(const std::string& app);
   bool dnd = false;
   size_t unread() const { return unread_; }
   void mark_read() { unread_ = 0; }

@@ -217,7 +217,9 @@ def backdrop(): return ipc("test.surfaces")["data"].get("backdrop")
 def catchers(): return set(k for k in ipc("test.surfaces")["data"] if k.startswith("catcher:"))
 for a_cmd, a_name, b_cmd, b_name in (("launcher.open", "launcher", "panel.toggle", "panel"), ("panel.toggle", "panel", "settings.open", "settings"),
                                       ("settings.open", "settings", "launcher.open", "launcher"), ("launcher.open", "launcher", "settings.open", "settings"),
-                                      ("panel.toggle", "panel", "launcher.open", "launcher"), ("settings.open", "settings", "panel.toggle", "panel")):
+                                      ("panel.toggle", "panel", "launcher.open", "launcher"), ("settings.open", "settings", "panel.toggle", "panel"),
+                                      ("panel.toggle", "panel", "notifications.toggle", "notifications"), ("notifications.toggle", "notifications", "launcher.open", "launcher"),
+                                      ("settings.open", "settings", "notifications.toggle", "notifications"), ("notifications.toggle", "notifications", "panel.toggle", "panel")):
     ipc("overlay.close"); settle(0.5)
     ipc(a_cmd); settle(0.5)
     check(f"{a_name} opens", overlay() == a_name, overlay())
@@ -228,7 +230,7 @@ ipc("overlay.close"); settle(0.6)
 check("closing removes the backdrop", backdrop() is None, backdrop())
 check("closing leaves no overlay surface or input catcher", overlay() == "none" and surfs() == set() and catchers() == set(), (overlay(), surfs(), catchers()))
 for i in range(12):
-    ipc(["launcher.toggle", "panel.toggle", "settings.toggle"][i % 3]); settle(0.12)
+    ipc(["launcher.toggle", "panel.toggle", "settings.toggle", "notifications.toggle"][i % 4]); settle(0.12)
 settle(0.8)
 ipc("overlay.close"); settle(0.8)
 check("12 rapid toggles: no stale backdrop", backdrop() is None, backdrop())
@@ -236,5 +238,40 @@ check("12 rapid toggles: no stale surfaces or catchers", overlay() == "none" and
 ipc("launcher.toggle"); settle(0.4); ipc("launcher.toggle"); settle(0.6)
 check("same overlay twice toggles closed", overlay() == "none")
 check("shell still alive", ipc("ping")["data"] == "pong")
+# ---- Wi-Fi / Bluetooth selectors against the fake NetworkManager + BlueZ (tools/fake_nmbluez.py) ----
+def nstate(): return ipc("net.state")["data"]
+if os.environ.get("DBUS_SYSTEM_BUS_ADDRESS"):
+    ipc("overlay.close"); settle(0.6)
+    check("selector backend idle when no selector is open", not nstate()["wifi_available"] and not nstate()["bt_available"])
+    ipc("panel.page", page="wifi"); settle(1.2)
+    st = nstate()
+    check("wifi page opens the Control Center", overlay() == "panel")
+    check("real AP list, strongest first", [a["ssid"] for a in st["aps"]][:2] == ["HomeNet-5G", "Campus-Secure"] and len(st["aps"]) == 6, st["aps"])
+    check("saved profile is flagged known", [a for a in st["aps"] if a["ssid"] == "HomeNet-5G"][0]["known"])
+    check("security classes", {a["ssid"]: a["security"] for a in st["aps"]} == {"HomeNet-5G": "WPA2", "Campus-Secure": "802.1X", "Cafe Guest": "Open", "SAE-Net": "WPA3", "Neighbour": "WPA2", "OldRouter": "WPA"})
+    ipc("net.wifi", op="connect", ssid="Neighbour", password="wrongpass1"); settle(1.8)
+    st = nstate()
+    check("wrong password reports failure", st["wifi_status"].startswith("Failed"), st["wifi_status"])
+    check("failed attempt leaves no saved profile", not [a for a in st["aps"] if a["ssid"] == "Neighbour"][0]["known"])
+    ipc("net.wifi", op="connect", ssid="Neighbour", password="correct123"); settle(1.8)
+    st = nstate()
+    check("correct password connects", st["wifi_status"] == "Connected" and [a for a in st["aps"] if a["ssid"] == "Neighbour"][0]["active"], st["wifi_status"])
+    ipc("net.wifi", op="disconnect"); settle(0.8)
+    check("disconnect", not any(a["active"] for a in nstate()["aps"]))
+    ipc("panel.page", page="bluetooth"); settle(1.2)
+    st = nstate()
+    names = {d["name"]: d for d in st["bt_devices"]}
+    check("real BT devices incl. battery + type", names["Sony WH-1000XM5"]["battery"] == 76 and names["Sony WH-1000XM5"]["kind"] == "audio" and names["Keychron K2"]["kind"] == "input", names)
+    check("out-of-range cached device hidden", "Out of range cache" not in names)
+    ipc("net.bt", op="pair", path=names["JBL Flip 6"]["path"]); settle(2.0)
+    d = {d["name"]: d for d in nstate()["bt_devices"]}["JBL Flip 6"]
+    check("pair (agent confirms) -> trusted -> connected", d["paired"] and d["connected"], d)
+    ipc("net.bt", op="disconnect", path=names["Sony WH-1000XM5"]["path"]); settle(0.8)
+    check("bt disconnect", not {d["name"]: d for d in nstate()["bt_devices"]}["Sony WH-1000XM5"]["connected"])
+    ipc("net.bt", op="remove", path=names["Keychron K2"]["path"]); settle(0.8)
+    check("bt remove unpairs", not {d["name"]: d for d in nstate()["bt_devices"]}.get("Keychron K2", {"paired": False})["paired"])
+    ipc("overlay.close"); settle(0.8)
+    check("closing the selector releases D-Bus again", not nstate()["wifi_available"])
+
 print(f"\n{fails} failure(s)")
 sys.exit(1 if fails else 0)

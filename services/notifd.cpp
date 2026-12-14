@@ -77,6 +77,12 @@ void NotifD::invoke(uint32_t id, const std::string& key) {
   bus_.update();
   close(id, 2);
 }
+void NotifD::remove_history(uint32_t id) {
+  std::erase_if(history_, [id](const Notification& n) { return n.id == id; });
+}
+void NotifD::remove_app_history(const std::string& app) {
+  std::erase_if(history_, [&](const Notification& n) { return n.app == app; });
+}
 void NotifD::clear_history() {
   history_.clear();
   unread_ = 0;

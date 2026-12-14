@@ -229,6 +229,7 @@ class TextField : public Widget {
     text_ = t;
     invalidate();
   }
+  bool password = false;  // draw bullets instead of the text
   float width = 200;  // natural width; the owner can shrink it when the field sits in a narrow column
   Size measure(Painter&) override { return {width, style.size + 8}; }
   void draw_self(Painter& p) override;
