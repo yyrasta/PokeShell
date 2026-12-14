@@ -39,6 +39,7 @@ void Osd::show(const std::string& kind, float value, bool muted) {
     surf_ = std::make_unique<Surface>(sh_.dpy, &sh_.theme);
     surf_->set_root(std::move(root));
     SurfaceSpec s;
+    s.exclusive = -1;  // margins are measured from the output edge; bars reserve space via struts, not zones
     s.ns = "pokeshell-osd";
     s.layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
     s.anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
@@ -197,6 +198,7 @@ void Toasts::rebuild() {
   if (!existing) {
     PopupPlacement pp = popup_placement(sh_.layout);
     SurfaceSpec s;
+    s.exclusive = -1;  // margins are measured from the output edge; bars reserve space via struts, not zones
     s.ns = "pokeshell-toast";
     s.layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
     s.anchor = pp.anchor;

@@ -132,6 +132,7 @@ void Launcher::open() {
   card_ = std::make_unique<Surface>(sh_.dpy, &sh_.theme);
   card_->set_root(std::move(outer));
   SurfaceSpec s;
+  s.exclusive = -1;  // margins are measured from the output edge; bars reserve space via struts, not zones
   s.ns = "pokeshell-launcher";
   s.layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
   s.anchor = 0;

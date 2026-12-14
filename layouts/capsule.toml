@@ -29,4 +29,4 @@ length = "auto"
 align = "end"
 style = "pill"
 exclusive = false
-end = ["network", "bluetooth", "volume", "battery", "notif_bell", "cc_btn"]
+end = ["ring_cpu", "ring_ram", "network", "bluetooth", "volume", "battery", "notif_bell", "cc_btn"]

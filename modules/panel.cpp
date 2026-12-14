@@ -118,6 +118,7 @@ void ControlCenter::destroy() {
   if (surf_) sh_.unfade(surf_.get());
   conns_.clear();
   hold_net(false);
+  audio_open_ = 0;
   page_ = Page::Main;
   pw_ssid_.clear();
   pw_text_.clear();
@@ -261,39 +262,159 @@ std::unique_ptr<Box> ControlCenter::build_root() {
     R.adopt(std::move(row));
   }
 
-  // ---- quick toggles + battery -------------------------------------------------------------------------------------
+  auto group_label = [&](const char* text) {
+    auto l = std::make_unique<Label>(text, ds.caption, th.text_dim);
+    R.adopt(std::move(l));
+  };
+  auto slider_row = [&](Box* c, Icon ic, float value, bool avail, std::function<void(float, bool)> fn, std::function<void()> icon_click) {
+    auto row = std::make_unique<Box>(true, ds.sp3);
+    auto ib = std::make_unique<Button>(true, 0);
+    ib->set_pad(4, 4);
+    ib->radius = ds.r_xs;
+    ib->hover_bg = th.text.with_alpha(ds.hover_alpha);
+    ib->add(std::make_unique<IconW>(ic, ds.ic_lg, avail ? th.text : th.text_dim));
+    ib->on_click = std::move(icon_click);
+    row->adopt(std::move(ib));
+    auto sl = std::make_unique<Slider>();
+    sl->track = th.text.with_alpha(0.14f);
+    sl->fill = avail ? th.accent : th.text_dim.with_alpha(0.4f);
+    sl->knob = th.dark ? Color{1, 1, 1, 1} : th.surface;
+    sl->height = ds.slider_h;
+    sl->knob_r = ds.knob_r;
+    sl->value = std::clamp(value, 0.f, 1.f);
+    sl->flex = 1;
+    sl->on_change = avail ? std::move(fn) : std::function<void(float, bool)>{};
+    Slider* slp = sl.get();
+    row->adopt(std::move(sl));
+    auto pct = std::make_unique<Label>(avail ? std::to_string(int(value * 100 + 0.5f)) + "%" : "n/a", TextStyle{12, 600, true}, th.text_dim);
+    pct->max_w = 40;
+    Label* pl = pct.get();
+    pl->center = true;
+    row->adopt(std::move(pct));
+    c->adopt(std::move(row));
+    return std::make_pair(slp, pl);
+  };
+  // "Output: <device> ›" row that expands into the real device list
+  auto device_picker = [&](Box* c, const char* title, const std::vector<AudioDevice>& devs, int which, std::function<void(const std::string&)> pick) {
+    std::string cur = "—";
+    for (auto& d : devs)
+      if (d.is_default) cur = d.desc;
+    auto b = std::make_unique<Button>(true, ds.sp2);
+    b->set_pad(ds.sp2, ds.sp1 + 1);
+    b->radius = ds.r_sm;
+    b->hover_bg = th.text.with_alpha(ds.hover_alpha);
+    b->add(std::make_unique<Label>(title, ds.caption, th.text_dim));
+    auto cl = std::make_unique<Label>(cur, ds.label, th.text);
+    cl->max_w = ds.panel_w - 150;
+    cl->flex = 1;
+    b->adopt(std::move(cl));
+    b->add(std::make_unique<IconW>(Icon::Chevron, ds.ic_sm, th.text_dim));
+    b->on_click = [this, which] {
+      sh_.loop.defer([this, which] {
+        audio_open_ = audio_open_ == which ? 0 : which;
+        rebuild();
+      });
+    };
+    c->adopt(std::move(b));
+    if (audio_open_ == which) {
+      for (auto& d : devs) {
+        auto r = std::make_unique<Button>(true, ds.sp2);
+        r->set_pad(ds.sp3, ds.sp1 + 1);
+        r->radius = ds.r_xs;
+        r->hover_bg = th.text.with_alpha(ds.hover_alpha);
+        if (d.is_default) r->bg = th.accent.with_alpha(0.16f);
+        auto l = std::make_unique<Label>(d.desc, ds.label, d.is_default ? th.accent : th.text);
+        l->max_w = ds.panel_w - 110;
+        l->flex = 1;
+        r->adopt(std::move(l));
+        if (d.is_default) r->add(std::make_unique<IconW>(Icon::Check, ds.ic_sm, th.accent));
+        const std::string name = d.name;
+        r->on_click = [this, name, pick] {
+          sh_.loop.defer([this, name, pick] {
+            pick(name);
+            audio_open_ = 0;
+            rebuild();
+          });
+        };
+        c->adopt(std::move(r));
+      }
+    }
+  };
+  auto tile_row = std::make_unique<Box>(true, ds.sp2);
+  tile_row->stretch = true;
+  auto tile = [&](Box& row, Icon ic, const std::string& name, const std::string& state, bool on, bool avail, std::function<void()> fn) {
+    auto t = std::make_unique<Button>(false, 2);
+    t->set_pad(ds.sp3, ds.sp3 - 2);
+    t->radius = ds.r_md;
+    t->bg = on ? th.accent : th.surface.with_alpha(0.62f);
+    if (!on) t->border = th.border;
+    t->hover_bg = (on ? th.accent_fg : th.text).with_alpha(0.10f);
+    t->flex = 1;
+    t->cross_start = true;
+    Color fg = on ? th.accent_fg : th.text, dim = on ? th.accent_fg.with_alpha(0.75f) : th.text_dim;
+    if (!avail) fg = dim = th.text_dim.with_alpha(0.5f);
+    t->add(std::make_unique<IconW>(ic, ds.ic_lg, fg));
+    t->add(std::make_unique<Label>(name, ds.label, fg))->max_w = 100;
+    t->add(std::make_unique<Label>(state, ds.caption, dim))->max_w = 100;
+    if (avail) t->on_click = std::move(fn);
+    row.adopt(std::move(t));
+  };
+
+  // ---- AUDIO ----------------------------------------------------------------------------------------------------------
+  group_label("AUDIO");
   {
+    Box* c = card(R, sh, false, ds.sp2);
+    auto [vs, vl] = slider_row(c, sh.audio.muted() ? Icon::VolumeMute : Icon::VolumeHigh, sh.audio.volume(), sh.audio.available(),
+                               [&sh](float v, bool) { sh.audio.set_volume(v); }, [&sh] { sh.audio.toggle_mute(); });
+    conns_.add(sh.audio.changed, [vs, vl, &sh] {
+      vs->set_value(sh.audio.volume());
+      vl->set_text(std::to_string(int(sh.audio.volume() * 100 + 0.5f)) + "%");
+    });
+    if (sh.audio.available() && sh.audio.sinks().size() > 0)
+      device_picker(c, "Output", sh.audio.sinks(), 1, [&sh](const std::string& n) { sh.audio.set_default_sink(n); });
+    if (sh.audio.has_input()) {
+      auto [is, il] = slider_row(c, sh.audio.in_muted() ? Icon::VolumeMute : Icon::VolumeLow, sh.audio.in_volume(), true,
+                                 [&sh](float v, bool) { sh.audio.set_in_volume(v); }, [&sh] { sh.audio.toggle_in_mute(); });
+      (void)is;
+      (void)il;
+      device_picker(c, "Input", sh.audio.sources(), 2, [&sh](const std::string& n) { sh.audio.set_default_source(n); });
+    }
+    // device list / default changes rebuild the card (only the picker contents differ; sliders re-sync themselves)
+    conns_.add(sh.audio.changed, [this] {
+      if (audio_open_) queue_rebuild();
+    });
+  }
+
+  // ---- DISPLAY --------------------------------------------------------------------------------------------------------
+  group_label("DISPLAY");
+  {
+    Box* c = card(R, sh, false, ds.sp2);
+    auto [bs, bl] = slider_row(c, Icon::Brightness, sh.sys.brightness(), sh.sys.has_brightness(), [&sh](float v, bool) { sh.sys.set_brightness(v); }, [] {});
+    conns_.add(sh.sys.brightness_changed, [bs, bl, &sh] {
+      bs->set_value(sh.sys.brightness());
+      bl->set_text(std::to_string(int(sh.sys.brightness() * 100 + 0.5f)) + "%");
+    });
     auto row = std::make_unique<Box>(true, ds.sp2);
     row->stretch = true;
-    auto tile = [&](Icon ic, const std::string& name, const std::string& state, bool on, bool avail, std::function<void()> fn) {
-      auto t = std::make_unique<Button>(false, 2);
-      t->set_pad(ds.sp3, ds.sp3 - 2);
-      t->radius = ds.r_md;
-      t->bg = on ? th.accent : th.surface.with_alpha(0.62f);
-      if (!on) t->border = th.border;
-      t->hover_bg = (on ? th.accent_fg : th.text).with_alpha(0.10f);
-      t->flex = 1;
-      t->cross_start = true;
-      Color fg = on ? th.accent_fg : th.text, dim = on ? th.accent_fg.with_alpha(0.75f) : th.text_dim;
-      if (!avail) fg = dim = th.text_dim.with_alpha(0.5f);
-      t->add(std::make_unique<IconW>(ic, ds.ic_lg, fg));
-      t->add(std::make_unique<Label>(name, ds.label, fg))->max_w = 100;
-      t->add(std::make_unique<Label>(state, ds.caption, dim))->max_w = 100;
-      if (avail) t->on_click = std::move(fn);
-      row->adopt(std::move(t));
-    };
-    tile(sh.dnd ? Icon::BellOff : Icon::Bell, "Do not disturb", sh.dnd ? "on" : "off", sh.dnd, true, [&sh, this] {
-      sh.set_dnd(!sh.dnd);
-      sh.loop.defer([this] { rebuild(); });
-    });
-    tile(Icon::Power, "Power mode", sh.sys.has_profiles() ? sh.sys.profile() : "unavailable", sh.sys.has_profiles() && sh.sys.profile() != "balanced",
+    const bool na = sh.night_available();
+    tile(*row, Icon::Moon, "Night light", na ? (sh.night_on() ? "on" : "off") : "install wlsunset", sh.night_on(), na, [&sh] { sh.set_night(!sh.night_on()); });
+    conns_.add(sh.night_changed, [this] { queue_rebuild(); });
+    c->adopt(std::move(row));
+  }
+
+  // ---- POWER ----------------------------------------------------------------------------------------------------------
+  if (sh.battery.present() || sh.sys.has_profiles()) {
+    group_label("POWER");
+    auto row = std::make_unique<Box>(true, ds.sp2);
+    row->stretch = true;
+    if (sh.battery.present())
+      tile(*row, sh.battery.charging() ? Icon::BatteryCharging : Icon::Battery, std::to_string(sh.battery.percent()) + "%", battery_state(sh.battery),
+           sh.battery.charging(), true, [] {});
+    tile(*row, Icon::Power, "Power mode", sh.sys.has_profiles() ? sh.sys.profile() : "unavailable", sh.sys.has_profiles() && sh.sys.profile() != "balanced",
          sh.sys.has_profiles(), [&sh, this] {
            sh.sys.cycle_profile();
            sh.loop.defer([this] { rebuild(); });
          });
-    if (sh.battery.present())
-      tile(sh.battery.charging() ? Icon::BatteryCharging : Icon::Battery, std::to_string(sh.battery.percent()) + "%", battery_state(sh.battery),
-           sh.battery.charging(), true, [] {});
     R.adopt(std::move(row));
   }
 
@@ -324,110 +445,23 @@ std::unique_ptr<Box> ControlCenter::build_root() {
     conns_.add(sh.mpris.changed, [this] { sh_.loop.defer([this] { rebuild(); }); });
   }
 
-  // ---- sliders ---------------------------------------------------------------------------------------------------
-  {
-    Box* c = card(R, sh, false, ds.sp3);
-    auto slider_row = [&](Icon ic, float value, bool avail, std::function<void(float, bool)> fn, std::function<void()> icon_click) {
-      auto row = std::make_unique<Box>(true, ds.sp3);
-      auto ib = std::make_unique<Button>(true, 0);
-      ib->set_pad(4, 4);
-      ib->radius = ds.r_xs;
-      ib->hover_bg = th.text.with_alpha(ds.hover_alpha);
-      ib->add(std::make_unique<IconW>(ic, ds.ic_lg, avail ? th.text : th.text_dim));
-      ib->on_click = std::move(icon_click);
-      row->adopt(std::move(ib));
-      auto sl = std::make_unique<Slider>();
-      sl->track = th.text.with_alpha(0.14f);
-      sl->fill = avail ? th.accent : th.text_dim.with_alpha(0.4f);
-      sl->knob = th.dark ? Color{1, 1, 1, 1} : th.surface;
-      sl->height = ds.slider_h;
-      sl->knob_r = ds.knob_r;
-      sl->value = std::clamp(value, 0.f, 1.f);
-      sl->flex = 1;
-      sl->on_change = avail ? std::move(fn) : std::function<void(float, bool)>{};
-      Slider* slp = sl.get();
-      row->adopt(std::move(sl));
-      auto pct = std::make_unique<Label>(avail ? std::to_string(int(value * 100 + 0.5f)) + "%" : "n/a", TextStyle{12, 600, true}, th.text_dim);
-      pct->max_w = 40;
-      Label* pl = pct.get();
-      pl->center = true;
-      row->adopt(std::move(pct));
-      c->adopt(std::move(row));
-      return std::make_pair(slp, pl);
-    };
-    auto [vs, vl] = slider_row(sh.audio.muted() ? Icon::VolumeMute : Icon::VolumeHigh, sh.audio.volume(), sh.audio.available(),
-                               [&sh](float v, bool) { sh.audio.set_volume(v); }, [&sh] { sh.audio.toggle_mute(); });
-    auto [bs, bl] = slider_row(Icon::Brightness, sh.sys.brightness(), sh.sys.has_brightness(), [&sh](float v, bool) { sh.sys.set_brightness(v); }, [] {});
-    conns_.add(sh.audio.changed, [vs, vl, &sh] {
-      vs->set_value(sh.audio.volume());
-      vl->set_text(std::to_string(int(sh.audio.volume() * 100 + 0.5f)) + "%");
-    });
-    conns_.add(sh.sys.brightness_changed, [bs, bl, &sh] {
-      bs->set_value(sh.sys.brightness());
-      bl->set_text(std::to_string(int(sh.sys.brightness() * 100 + 0.5f)) + "%");
-    });
-  }
-
-  // ---- notifications ---------------------------------------------------------------------------------------------
-  {
-    Box* c = card(R, sh, false, ds.sp1 + 2);
-    auto head = std::make_unique<Box>(true, ds.sp2);
-    head->add(std::make_unique<IconW>(Icon::Bell, ds.ic_sm, th.text_dim));
-    auto t = std::make_unique<Label>("NOTIFICATIONS", ds.caption, th.text_dim);
-    t->flex = 1;
-    head->adopt(std::move(t));
-    if (!sh.notifd.history().empty()) {
-      auto clr = std::make_unique<Button>(true, 0);
-      clr->set_pad(8, 2);
-      clr->radius = ds.r_xs;
-      clr->hover_bg = th.text.with_alpha(ds.hover_alpha);
-      clr->add(std::make_unique<Label>("Clear", ds.caption, th.accent));
-      clr->on_click = [&sh, this] {
-        sh.notifd.clear_history();
-        sh.notifd.closed.emit();
-        sh.loop.defer([this] { rebuild(); });
-      };
-      head->adopt(std::move(clr));
-    }
-    c->adopt(std::move(head));
-    sh.notifd.mark_read();
-    sh.notifd.closed.emit();  // refreshes the bell's unread dot
-    int shown = 0;
-    for (auto& n : sh.notifd.history()) {
-      if (shown++ >= 3) break;
-      auto r = std::make_unique<Box>(false, 1);
-      r->cross_start = true;
-      r->set_pad(2, 3);
-      auto top = std::make_unique<Box>(true, ds.sp2);
-      top->add(std::make_unique<Label>(n.summary, ds.label, n.urgency == 2 ? th.danger : th.text))->max_w = ds.panel_w - 150;
-      top->add(std::make_unique<Label>(n.app, ds.caption, th.text_dim))->max_w = 80;
-      r->adopt(std::move(top));
-      if (!n.body.empty()) r->add(std::make_unique<Label>(n.body, ds.caption, th.text_dim))->max_w = ds.panel_w - 70;
-      c->adopt(std::move(r));
-    }
-    if (shown == 0) c->add(std::make_unique<Label>("All quiet.", ds.body, th.text_dim));
-  }
-
-  // ---- wallpaper / settings ----------------------------------------------------------------------------------------
+  // ---- SYSTEM ---------------------------------------------------------------------------------------------------------
+  group_label("SYSTEM");
   {
     auto row = std::make_unique<Box>(true, ds.sp2);
     row->stretch = true;
-    auto btn = [&](Icon ic, const char* text, std::function<void()> fn) {
-      auto b = std::make_unique<Button>(true, ds.sp2);
-      b->flex = 1;
-      b->center_main = true;
-      b->set_pad(ds.sp3, ds.sp2 + 1);
-      b->radius = ds.r_md;
-      b->bg = th.surface.with_alpha(0.62f);
-      b->border = th.border;
-      b->hover_bg = th.text.with_alpha(ds.hover_alpha);
-      b->add(std::make_unique<IconW>(ic, ds.ic_md, th.text));
-      b->add(std::make_unique<Label>(text, ds.label, th.text));
-      b->on_click = std::move(fn);
-      row->adopt(std::move(b));
-    };
-    btn(Icon::Image, "Next wallpaper", [&sh] { sh.next_wallpaper(); });
-    btn(Icon::Sliders, "Settings", [this, &sh] {
+    tile(*row, sh.dnd ? Icon::BellOff : Icon::Bell, "Do not disturb", sh.dnd ? "on" : "off", sh.dnd, true, [&sh, this] {
+      sh.set_dnd(!sh.dnd);
+      sh.loop.defer([this] { rebuild(); });
+    });
+    tile(*row, Icon::Bell, "Notifications", sh.notifd.unread() ? std::to_string(sh.notifd.unread()) + " new" : "open", false, true, [&sh, this] {
+      sh.loop.defer([this, &sh] { sh.toggle_notifications(); });
+    });
+    R.adopt(std::move(row));
+    row = std::make_unique<Box>(true, ds.sp2);
+    row->stretch = true;
+    tile(*row, Icon::Image, "Wallpaper", "next", false, true, [&sh] { sh.next_wallpaper(); });
+    tile(*row, Icon::Sliders, "Settings", "open", false, true, [this, &sh] {
       sh.loop.defer([this, &sh] {
         close();
         sh.toggle_settings();
@@ -435,8 +469,6 @@ std::unique_ptr<Box> ControlCenter::build_root() {
     });
     R.adopt(std::move(row));
   }
-
-  // ---- power row -------------------------------------------------------------------------------------------------
   {
     auto row = std::make_unique<Box>(true, ds.sp2);
     row->stretch = true;
@@ -489,6 +521,7 @@ void ControlCenter::build() {
   surf_->set_root(build_root());
   PopupPlacement pp = popup_placement(sh.layout);
   SurfaceSpec s;
+  s.exclusive = -1;  // margins are measured from the output edge; bars reserve space via struts, not zones
   s.ns = kind_ == Kind::Control ? "pokeshell-panel" : "pokeshell-notifcenter";
   s.layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
   s.anchor = pp.anchor;

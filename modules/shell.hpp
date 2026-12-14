@@ -114,6 +114,11 @@ class Shell {
   bool set_wallpaper(const std::string& path);
   void next_wallpaper();
   void set_dnd(bool on);
+  // Night light: runs wlsunset (or gammastep) as a child at a constant warm temperature; off = the child is stopped.
+  bool night_available() const;
+  bool night_on() const { return night_pidfd_ >= 0; }
+  void set_night(bool on);
+  Signal night_changed;
   void lock_screen();
   void show_osd(const std::string& kind, float value, bool muted = false);
   void power_action(const std::string& what);
@@ -148,6 +153,8 @@ class Shell {
   std::unordered_map<Surface*, uint64_t> fades_;
   EventLoop::TimerId minute_timer_ = 0, sprite_timer_ = 0;
   int minute_users_ = 0, sprite_users_ = 0;
+  int night_pidfd_ = -1;
+  pid_t night_pid_ = 0;
   int lock_pidfd_ = -1;
   bool bars_wanted_ = true;
   std::vector<std::pair<Signal*, int>> conns_;

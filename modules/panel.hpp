@@ -44,6 +44,7 @@ class ControlCenter {
   Kind kind_;
   Page page_ = Page::Main;
   bool net_held_ = false, rebuild_queued_ = false;
+  int audio_open_ = 0;  // 0 none, 1 output list expanded, 2 input list expanded
   std::string pw_ssid_, pw_text_;  // inline Wi-Fi password prompt
   std::unique_ptr<Surface> surf_, catcher_;
   Conns conns_;

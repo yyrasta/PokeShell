@@ -8,4 +8,4 @@ length = "full"
 style = "flat"
 start = ["sprite", "launcher_btn", "workspaces"]
 center = []
-end = ["volume", "battery", "clock", "notif_bell", "cc_btn"]
+end = ["ring_cpu", "ring_ram", "volume", "battery", "clock", "notif_bell", "cc_btn"]

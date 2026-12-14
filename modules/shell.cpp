@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "modules/shell.hpp"
+
+#include <csignal>
 #include "core/scale.hpp"
 #include "services/niri.hpp"
 
@@ -150,6 +152,11 @@ Shell::~Shell() {
   osd_.reset();
   toasts_.reset();
   wallpaper_.reset();
+  if (night_pidfd_ >= 0) {  // do not leave a colour filter running after the shell exits
+    loop.remove_fd(night_pidfd_);
+    ::close(night_pidfd_);
+    if (night_pid_ > 0) ::kill(night_pid_, SIGTERM), waitpid(night_pid_, nullptr, 0);
+  }
   if (lock_pidfd_ >= 0) {
     loop.remove_fd(lock_pidfd_);
     ::close(lock_pidfd_);
@@ -463,6 +470,57 @@ void Shell::set_dnd(bool on) {
   notifd.dnd = on;
   save_state();
   dnd_changed.emit();
+}
+
+static std::string find_in_path(const char* prog) {
+  const char* p = ::getenv("PATH");
+  std::string path = p ? p : "/usr/bin:/bin", item;
+  for (size_t i = 0; i <= path.size(); ++i) {
+    if (i == path.size() || path[i] == ':') {
+      if (!item.empty()) {
+        std::string f = item + "/" + prog;
+        if (::access(f.c_str(), X_OK) == 0) return f;
+      }
+      item.clear();
+    } else item += path[i];
+  }
+  return {};
+}
+
+bool Shell::night_available() const { return !find_in_path("wlsunset").empty() || !find_in_path("gammastep").empty(); }
+
+void Shell::set_night(bool on) {
+  if (!on) {
+    if (night_pid_ > 0) ::kill(night_pid_, SIGTERM);  // the pidfd handler below cleans up and emits
+    return;
+  }
+  if (night_pidfd_ >= 0) return;
+  const std::string ws = find_in_path("wlsunset"), gs = find_in_path("gammastep");
+  if (ws.empty() && gs.empty()) return;
+  pid_t pid = fork();
+  if (pid < 0) return;
+  if (pid == 0) {
+    if (!ws.empty()) execl(ws.c_str(), "wlsunset", "-t", "3800", "-T", "3800", nullptr);  // equal temps = constant
+    else execl(gs.c_str(), "gammastep", "-P", "-O", "3800", nullptr);
+    _exit(127);
+  }
+  int fd = int(syscall(SYS_pidfd_open, pid, 0));
+  if (fd < 0) {
+    ::kill(pid, SIGTERM);
+    waitpid(pid, nullptr, 0);
+    return;
+  }
+  night_pidfd_ = fd;
+  night_pid_ = pid;
+  loop.add_fd(fd, EPOLLIN, [this, pid](uint32_t) {
+    waitpid(pid, nullptr, 0);
+    loop.remove_fd(night_pidfd_);
+    ::close(night_pidfd_);
+    night_pidfd_ = -1;
+    night_pid_ = 0;
+    night_changed.emit();
+  });
+  night_changed.emit();
 }
 
 void Shell::show_osd(const std::string& kind, float value, bool muted) {

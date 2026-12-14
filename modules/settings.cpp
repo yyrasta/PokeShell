@@ -32,7 +32,7 @@ struct Mod {
   const char* label;
 };
 const Mod kModules[] = {{"workspaces", "Workspaces"}, {"window_title", "Window title"}, {"clock", "Clock"},       {"battery", "Battery"},
-                        {"volume", "Volume"},         {"network", "Network"},           {"notif_bell", "Bell"},   {"sprite", "Mascot"},
+                        {"volume", "Volume"},         {"network", "Network"},           {"notif_bell", "Bell"}, {"ring_cpu", "CPU ring"}, {"ring_ram", "RAM ring"},   {"sprite", "Mascot"},
                         {"dock", "Dock"},             {"cc_btn", "Control button"},     {"launcher_btn", "Launcher button"}, {"power_btn", "Power button"}};
 
 // Catppuccin Mocha accents (also fine on every other dark theme).
@@ -180,6 +180,7 @@ void Settings::open(int page) {
   search_ = nullptr;
   surf_->set_root(build_root());
   SurfaceSpec s;
+  s.exclusive = -1;  // margins are measured from the output edge; bars reserve space via struts, not zones
   s.ns = "pokeshell-settings";
   s.layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
   s.anchor = 0;

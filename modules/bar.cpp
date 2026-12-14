@@ -620,6 +620,88 @@ std::unique_ptr<Widget> mod_sysmon(ModuleCtx& c) {
   return box;
 }
 
+// Circular usage ring (CPU / RAM). Real /proc data sampled every 2 s; the arc eases to each new sample (the animator's
+// 16 ms timer exists only during that ~350 ms tween), so nothing runs between samples beyond the 2 s sampler.
+struct RingW : Widget {
+  float value = 0, d = 28;  // value 0..1 (what is drawn)
+  std::string label;
+  Color fg, track, text;
+  Size measure(Painter&) override { return {d, d}; }
+  void draw_self(Painter& p) override {
+    const float sw = std::max(3.f, d * 0.13f), r = (d - sw) / 2, cx = rect.x + d / 2, cy = rect.y + d / 2;
+    cairo_t* cr = p.cr;
+    cairo_save(cr);
+    cairo_new_path(cr);  // arcs join the current point with a line; start from a clean path
+    cairo_set_line_width(cr, sw);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_source_rgba(cr, track.r, track.g, track.b, track.a);
+    cairo_arc(cr, cx, cy, r, 0, 2 * M_PI);
+    cairo_stroke(cr);
+    if (value > 0.004f) {
+      cairo_set_source_rgba(cr, fg.r, fg.g, fg.b, fg.a);
+      cairo_new_path(cr);
+      cairo_arc(cr, cx, cy, r, -M_PI / 2, -M_PI / 2 + 2 * M_PI * std::min(1.f, value));
+      cairo_stroke(cr);
+    }
+    cairo_restore(cr);
+    const std::string v = std::to_string(int(value * 100 + 0.5f));
+    const TextStyle st{d * 0.30f, 700, true};
+    Size m = measure_text(v, st);
+    p.text(v, st, cx - m.w / 2, cy - m.h / 2, text, d);
+  }
+};
+
+std::unique_ptr<Widget> mod_ring(ModuleCtx& c, bool cpu) {
+  Shell& sh = c.sh;
+  const Theme& th = sh.theme;
+  auto w = std::make_unique<RingW>();
+  w->d = 28;
+  w->fg = cpu ? th.accent : th.ok;
+  w->track = th.text.with_alpha(0.14f);
+  w->text = th.text;
+  w->label = cpu ? "CPU" : "RAM";
+  RingW* rp = w.get();
+  struct S { unsigned long long idle = 0, total = 0; float from = 0, target = 0; uint64_t tw = 0; };
+  auto st = std::make_shared<S>();
+  Animator* an = &sh.anim;
+  auto sample = [rp, st, cpu, an] {
+    float target = st->target;
+    if (cpu) {
+      std::string t;
+      if (read_file("/proc/stat", t)) {
+        unsigned long long u, n, s, i, io, irq, sirq, stl;
+        if (std::sscanf(t.c_str(), "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &u, &n, &s, &i, &io, &irq, &sirq, &stl) == 8) {
+          const unsigned long long idle = i + io, total = u + n + s + i + io + irq + sirq + stl;
+          if (st->total && total > st->total) target = 1.f - float(idle - st->idle) / float(total - st->total);
+          st->idle = idle;
+          st->total = total;
+        }
+      }
+    } else {
+      target = float(SysInfo::mem_percent()) / 100.f;
+    }
+    target = std::clamp(target, 0.f, 1.f);
+    if (std::abs(target - rp->value) < 0.005f) return;
+    if (st->tw) an->cancel(st->tw);
+    st->from = rp->value;
+    st->target = target;
+    st->tw = an->run(350, ease_out_cubic, [rp, st](float t) {
+      rp->value = st->from + (st->target - st->from) * t;
+      rp->invalidate();
+    });
+  };
+  sample();
+  auto id = sh.loop.add_timer(2000, 2000, sample, 500);
+  EventLoop* lp = &sh.loop;
+  uint64_t* twp = &st->tw;
+  (void)twp;
+  on_destroy(*w, [lp, id, st, an] {
+    lp->cancel_timer(id);
+    if (st->tw) an->cancel(st->tw);
+  });
+  return w;
+}
+
 std::unique_ptr<Widget> mod_bluetooth(ModuleCtx& c) {
   Shell& sh = c.sh;
   auto b = std::make_unique<Button>(true, 0);
@@ -654,6 +736,8 @@ std::unique_ptr<Widget> make_module(const std::string& name, ModuleCtx& c) {
   if (name == "clock_big") return mod_clock_big(c);
   if (name == "media") return mod_media(c);
   if (name == "sysmon") return mod_sysmon(c);
+  if (name == "ring_cpu") return mod_ring(c, true);
+  if (name == "ring_ram") return mod_ring(c, false);
   if (name == "bluetooth") return mod_bluetooth(c);
   if (name == "cc_btn") return mod_icon_button(c, Icon::Settings, [&sh] { sh.toggle_panel(); });
   if (name == "launcher_btn") return mod_icon_button(c, Icon::Grid, [&sh] { sh.toggle_launcher(); });
