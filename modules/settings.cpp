@@ -79,45 +79,71 @@ struct Ctx {
   const Theme& th;
   const Tokens& ds;
   std::function<void()> refresh_page;
+  float avail = 400;  // width a setting row's contents may use (pane width minus paddings); set once the sidebar is measured
 };
 
+// Greedy line packing: every child keeps its natural width and a new line starts when the next one would overflow
+// `avail`. This is what keeps chip rows and colour swatches inside the pane at any text/panel scale.
+std::unique_ptr<Widget> pack_rows(std::vector<std::unique_ptr<Widget>> items, float avail, float gap_x, float gap_y) {
+  auto col = std::make_unique<Box>(false, gap_y);
+  col->cross_start = true;
+  std::unique_ptr<Box> row;
+  float w = 0;
+  size_t n = 0;
+  for (auto& it : items) {
+    const float iw = it->measure(null_painter()).w;
+    if (!row || (n > 0 && w + gap_x + iw > avail)) {
+      if (row) col->adopt(std::move(row));
+      row = std::make_unique<Box>(true, gap_x);
+      w = 0;
+      n = 0;
+    }
+    w += (n ? gap_x : 0) + iw;
+    ++n;
+    row->adopt(std::move(it));
+  }
+  if (row) col->adopt(std::move(row));
+  return col;
+}
+
 std::unique_ptr<Widget> setting_row(Ctx& c, const std::string& label, const std::string& desc, std::unique_ptr<Widget> ctrl) {
-  auto row = std::make_unique<Box>(true, c.ds.sp3);
-  row->stretch = true;
+  const float gap = c.ds.sp3;
+  const float cw = ctrl->measure(null_painter()).w;
+  // The label column needs ~150 px to stay readable. If the control leaves less, stack: label on top, control below.
+  const float room = c.avail - cw - gap;
+  const bool stack = room < 150;
+  auto row = std::make_unique<Box>(!stack, stack ? c.ds.sp2 : gap);
+  if (stack) row->cross_start = true;
+  else row->stretch = true;
   row->set_pad(c.ds.sp3, c.ds.sp2 + 1);
   row->bg = c.th.surface.with_alpha(0.5f);
   row->radius = c.ds.r_sm;
   auto col = std::make_unique<Box>(false, 1);
   col->cross_start = true;
-  col->flex = 1;
+  col->flex = stack ? 0 : 1;
   col->add(std::make_unique<Label>(label, c.ds.body_b, c.th.text));
-  if (!desc.empty()) col->add(std::make_unique<Label>(desc, c.ds.caption, c.th.text_dim))->max_w = 300;
+  if (!desc.empty()) col->add(std::make_unique<Label>(desc, c.ds.caption, c.th.text_dim))->max_w = stack ? c.avail : std::min(300.f, room);
   row->adopt(std::move(col));
   row->adopt(std::move(ctrl));
   return row;
 }
 
-std::unique_ptr<Widget> chip_row(Ctx& c, const std::vector<std::pair<std::string, std::string>>& items, const std::string& current, int per_row,
+std::unique_ptr<Widget> chip_row(Ctx& c, const std::vector<std::pair<std::string, std::string>>& items, const std::string& current, int /*per_row*/,
                                  std::function<void(const std::string&)> apply) {
-  auto col = std::make_unique<Box>(false, c.ds.sp1);
-  col->cross_start = true;
-  for (size_t i = 0; i < items.size(); i += size_t(per_row)) {
-    auto row = std::make_unique<Box>(true, c.ds.sp1);
-    for (size_t k = i; k < std::min(items.size(), i + size_t(per_row)); ++k) {
-      const bool sel = items[k].first == current;
-      auto b = std::make_unique<Button>(true, 0);
-      b->set_pad(c.ds.sp3, c.ds.sp1 + 1);
-      b->radius = c.ds.r_sm;
-      b->bg = sel ? c.th.accent : c.th.surface_hi.with_alpha(0.8f);
-      b->hover_bg = (sel ? c.th.accent_fg : c.th.text).with_alpha(0.12f);
-      b->add(std::make_unique<Label>(items[k].second, c.ds.label, sel ? c.th.accent_fg : c.th.text));
-      std::string id = items[k].first;
-      b->on_click = [apply, id] { apply(id); };
-      row->adopt(std::move(b));
-    }
-    col->adopt(std::move(row));
+  std::vector<std::unique_ptr<Widget>> chips;
+  for (auto& it : items) {
+    const bool sel = it.first == current;
+    auto b = std::make_unique<Button>(true, 0);
+    b->set_pad(c.ds.sp3, c.ds.sp1 + 1);
+    b->radius = c.ds.r_sm;
+    b->bg = sel ? c.th.accent : c.th.surface_hi.with_alpha(0.8f);
+    b->hover_bg = (sel ? c.th.accent_fg : c.th.text).with_alpha(0.12f);
+    b->add(std::make_unique<Label>(it.second, c.ds.label, sel ? c.th.accent_fg : c.th.text));
+    std::string id = it.first;
+    b->on_click = [apply, id] { apply(id); };
+    chips.push_back(std::move(b));
   }
-  return col;
+  return pack_rows(std::move(chips), c.avail, c.ds.sp1, c.ds.sp1);
 }
 
 std::unique_ptr<Widget> stepper(Ctx& c, const std::string& text, std::function<void()> dec, std::function<void()> inc) {
@@ -359,6 +385,11 @@ std::unique_ptr<Box> Settings::build_root() {
     b->adopt(std::move(l));
     b->on_click = [this, i] { sh_.loop.defer([this, i] { set_page(i); }); };
     side->adopt(std::move(b));
+  }
+  {
+    const float side_w = std::max(side->min_w, side->measure(null_painter()).w);
+    // pane = window - sidebar - divider; then content padding and the row's own padding come off
+    c.avail = std::max(180.f, ds.launcher_w * 0.92f - side_w - 1 - ds.sp4 * 2 - ds.sp3 * 2 - 2);
   }
   glass->adopt(std::move(side));
   struct VLine : Widget {
@@ -725,7 +756,7 @@ std::unique_ptr<Box> Settings::build_root() {
       std::vector<std::pair<std::string, std::string>> themes;
       for (auto& n : sh.paths.list_names("themes", ".toml")) themes.emplace_back(n, n);
       add(setting_row(c, "Theme", "Palette, wallpaper and mascot pack", chip_row(c, themes, cfg.theme, 3, [&sh](const std::string& n) { sh.set_theme(n); })));
-      auto sw = std::make_unique<Box>(true, 0);
+      std::vector<std::unique_ptr<Widget>> sw;
       for (auto& [hex, name] : kAccents) {
         auto s = std::make_unique<Swatch>();
         Color col;
@@ -737,7 +768,7 @@ std::unique_ptr<Box> Settings::build_root() {
           sh.cfg.accent = h;
           sh.settings_changed("accent");
         };
-        sw->adopt(std::move(s));
+        sw.push_back(std::move(s));
       }
       auto reset = std::make_unique<Button>(true, 0);
       reset->set_pad(c.ds.sp2, c.ds.sp1);
@@ -748,8 +779,8 @@ std::unique_ptr<Box> Settings::build_root() {
         sh.cfg.accent.clear();
         sh.settings_changed("accent");
       };
-      sw->adopt(std::move(reset));
-      add(setting_row(c, "Accent colour", "Active workspace, selection, sliders", std::move(sw)));
+      sw.push_back(std::move(reset));
+      add(setting_row(c, "Accent colour", "Active workspace, selection, sliders", pack_rows(std::move(sw), c.avail, 0, 0)));
       std::vector<std::pair<std::string, std::string>> icons = {{"", "Auto"}};
       for (auto& n : sh.icons.theme.installed_themes()) {
         if (icons.size() >= 7) break;
