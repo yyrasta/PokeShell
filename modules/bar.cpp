@@ -744,7 +744,7 @@ void BarManager::make_struts(Output& o) {
     if (zone[i] <= 0 || !sh_.dpy.single_pixel) continue;
     SurfaceSpec ss;
     ss.ns = "pokeshell-strut";
-    ss.layer = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+    ss.layer = ZWLR_LAYER_SHELL_V1_LAYER_TOP;  // TOP like the bars: some compositors only count zones of mapped top-level layers (unverified on niri; sway OK)
     ss.anchor = kAnchors[i];
     ss.output = &o;
     ss.exclusive = zone[i];
